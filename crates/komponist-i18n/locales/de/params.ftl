@@ -2195,76 +2195,149 @@ wind-view-flute = Querflöte
 # Wind, design B, canvas and part menus.
 wind-view-bass-flute = Bassflöte
 
+# Pick, acoustic guitar controls (#614).
 pick-playing = Spiel
+# Pick, acoustic guitar controls (#614).
 pick-strings = Saiten
+# Pick, acoustic guitar controls (#614).
 pick-body = Korpus
+# Pick, acoustic guitar controls (#614).
 pick-volume = Lautstärke
+# Pick, acoustic guitar controls (#614).
 pick-tuning = Stimmung
+# Pick, acoustic guitar controls (#614).
 pick-articulation = Spielweise
+# Pick, acoustic guitar controls (#614).
 pick-articulation-choice-0 = Normal
+# Pick, acoustic guitar controls (#614).
 pick-articulation-choice-1 = Abgedämpft
+# Pick, acoustic guitar controls (#614).
 pick-articulation-choice-2 = Flageolett
+# Pick, acoustic guitar controls (#614).
 pick-articulation-choice-3 = Dead note
+# Pick, acoustic guitar controls (#614).
 pick-articulation-choice-4 = Slide
+# Pick, acoustic guitar controls (#614).
 pick-pluck = Anschlag
+# Pick, acoustic guitar controls (#614).
 pick-pluck-choice-0 = Finger
+# Pick, acoustic guitar controls (#614).
 pick-pluck-choice-1 = Nagel
+# Pick, acoustic guitar controls (#614).
 pick-pluck-choice-2 = Plektrum
+# Pick, acoustic guitar controls (#614).
 pick-hardness = Härte
+# Pick, acoustic guitar controls (#614).
 pick-point = Anschlagpunkt
+# Pick, acoustic guitar controls (#614).
 pick-variation = Variation
+# Pick, acoustic guitar controls (#614).
 pick-noises = Geräusche
+# Pick, acoustic guitar controls (#614).
 pick-bend-range = Bend-Bereich
+# Pick, acoustic guitar controls (#614).
 pick-vibrato-rate = Vibrato-Tempo
+# Pick, acoustic guitar controls (#614).
 pick-let-ring = Ausklingen
+# Pick, acoustic guitar controls (#614).
 pick-string-tuning = Saitenstimmung
+# Pick, acoustic guitar controls (#614).
 pick-string-tuning-choice-0 = Standard
+# Pick, acoustic guitar controls (#614).
 pick-string-tuning-choice-1 = Drop D
+# Pick, acoustic guitar controls (#614).
 pick-string-tuning-choice-2 = DADGAD
+# Pick, acoustic guitar controls (#614).
 pick-string-tuning-choice-3 = Open G
+# Pick, acoustic guitar controls (#614).
 pick-string-tuning-choice-4 = Open D
+# Pick, acoustic guitar controls (#614).
 pick-string-tuning-choice-5 = Halbton tiefer
+# Pick, acoustic guitar controls (#614).
 pick-capo = Kapodaster
+# Pick, acoustic guitar controls (#614).
 pick-position = Lage
+# Pick, acoustic guitar controls (#614).
 pick-open-strings = Leersaiten
+# Pick, acoustic guitar controls (#614).
 pick-strum = Schlag
+# Pick, acoustic guitar controls (#614).
 pick-window = Fenster
+# Pick, acoustic guitar controls (#614).
 pick-strum-time = Schlagzeit
+# Pick, acoustic guitar controls (#614).
 pick-direction = Richtung
+# Pick, acoustic guitar controls (#614).
 pick-direction-choice-0 = Auto
+# Pick, acoustic guitar controls (#614).
 pick-direction-choice-1 = Abwärts
+# Pick, acoustic guitar controls (#614).
 pick-direction-choice-2 = Aufwärts
+# Pick, acoustic guitar controls (#614).
 pick-grid = Raster
+# Pick, acoustic guitar controls (#614).
 pick-grid-choice-0 = Achtel
+# Pick, acoustic guitar controls (#614).
 pick-grid-choice-1 = Sechzehntel
+# Pick, acoustic guitar controls (#614).
 pick-muted = Gedämpfte Saiten
+# Pick, acoustic guitar controls (#614).
 pick-legato = Legato
+# Pick, acoustic guitar controls (#614).
 pick-legato-choice-0 = Aus
+# Pick, acoustic guitar controls (#614).
 pick-legato-choice-1 = Hammer-on
+# Pick, acoustic guitar controls (#614).
 pick-legato-choice-2 = Slide
+# Pick, acoustic guitar controls (#614).
 pick-slide-time = Slide-Zeit
+# Pick, acoustic guitar controls (#614).
 pick-mute = Dämpfung
+# Pick, acoustic guitar controls (#614).
 pick-build = Bauform
+# Pick, acoustic guitar controls (#614).
 pick-build-choice-0 = Konzert
+# Pick, acoustic guitar controls (#614).
 pick-build-choice-1 = Western
+# Pick, acoustic guitar controls (#614).
 pick-build-choice-2 = Zwölfsaitig
+# Pick, acoustic guitar controls (#614).
 pick-age = Saitenalter
+# Pick, acoustic guitar controls (#614).
 pick-resonance = Resonanz
+# Pick, acoustic guitar controls (#614).
 pick-buzz = Schnarren
+# Pick, acoustic guitar controls (#614).
 pick-mic = Mikrofon
+# Pick, acoustic guitar controls (#614).
 pick-mic-choice-0 = Schallloch
+# Pick, acoustic guitar controls (#614).
 pick-mic-choice-1 = Griffbrett
+# Pick, acoustic guitar controls (#614).
 pick-mic-choice-2 = Steg-Piezo
+# Pick, acoustic guitar controls (#614).
 pick-distance = Abstand
+# Pick, acoustic guitar controls (#614).
 pick-card-point = Ort (mm)
+# Pick, acoustic guitar controls (#614).
 pick-card-volume = Pegel
+# Pick, acoustic guitar controls (#614).
 pick-card-vibrato-rate = Vibrato
+# Pick, acoustic guitar controls (#614).
 pick-card-bend-range = Bend
+# Pick, acoustic guitar controls (#614).
 pick-card-muted = Stumm
+# Pick, acoustic guitar controls (#614).
 pick-card-noises = Geräusch
+# Pick, acoustic guitar controls (#614).
 pick-card-capo = Kapo
+# Pick, acoustic guitar controls (#614).
 pick-card-age = Alter
+# Pick, acoustic guitar controls (#614).
 pick-card-resonance = Mitsch.
+# Pick, acoustic guitar controls (#614).
 pick-card-strum-time = Zeit
+# Pick, acoustic guitar controls (#614).
 pick-card-mute = Dämpf.
+# Pick, acoustic guitar controls (#614).
 pick-card-slide-time = Slide
