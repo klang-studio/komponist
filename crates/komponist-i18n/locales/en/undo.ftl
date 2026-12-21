@@ -17,6 +17,7 @@ undo-mute-tracks = Mute Tracks
 
 # Undo step: Quantisieren.
 undo-quantize = Quantize
+undo-legato = Make notes legato
 
 # Undo step: Noten transponieren.
 undo-transpose-notes = Transpose Notes

@@ -143,6 +143,20 @@ impl App {
         });
     }
 
+    pub(super) fn legato_selected_notes(&mut self) {
+        let Some((clip, true)) = self.open_clip_notes() else {
+            return;
+        };
+        let notes = self.selected_notes();
+        if notes.len() < 2 {
+            return;
+        }
+        let grid = self.ui.piano_roll.grid.ticks(self.project().meter);
+        self.apply("undo-legato", |p| {
+            edits::legato_notes(p, clip, &notes, grid)
+        });
+    }
+
     pub(super) fn transpose_selected_notes(&mut self, semitones: i8) {
         let Some((clip, true)) = self.open_clip_notes() else {
             return;

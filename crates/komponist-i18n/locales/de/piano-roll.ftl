@@ -14,6 +14,8 @@ piano-roll-eraser = Radierer
 
 # The quantise button.
 piano-roll-quantize = Quantisieren
+piano-roll-legato = Legato
+piano-roll-legato-hint = Ausgewählte Noten leicht überlappen lassen
 
 # Label of the velocity lane.
 piano-roll-velocity-label = Vel

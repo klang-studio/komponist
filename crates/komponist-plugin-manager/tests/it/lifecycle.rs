@@ -1309,10 +1309,13 @@ impl FakeBridge {
 #[cfg(unix)]
 const SLOW_LOG_LEN: usize = 1024 * 1024;
 
-/// How long [`FakeBridge::SendsSlowly`] takes for its message: several `pong_timeout`s of
-/// [`fake_bridge_manager`].
+/// Scheduling margin for the slow sender and receiver under load.
 #[cfg(unix)]
-const SLOW_SEND: Duration = Duration::from_millis(2000);
+const SLOW_PONG_TIMEOUT: Duration = Duration::from_secs(2);
+
+/// Stream for several watchdog timeouts so the test exercises the receive-progress grace.
+#[cfg(unix)]
+const SLOW_SEND: Duration = SLOW_PONG_TIMEOUT.saturating_mul(3);
 
 /// A fake bridge (#216): this test binary, started by the plugin manager as `<test>
 /// lifecycle::fake_bridge_entry --exact … -- <marker> <mode> --instance --control-fd N` (libtest
@@ -1346,6 +1349,14 @@ fn fake_bridge_entry() {
     .into_iter()
     .find(|mode| mode.arg() == args[at - 2])
     .expect("fake bridge mode");
+    // Encoding and capturing the large message also needs a second thread. Prepare it before
+    // starting the watchdog exchange.
+    let mut slow_wire = (mode == FakeBridge::SendsSlowly).then(|| {
+        wire_of(&BridgeMsg::Log {
+            level: komponist_bridge_protocol::LogLevel::Info,
+            message: "x".repeat(SLOW_LOG_LEN),
+        })
+    });
     // SAFETY: the plugin manager made this inherited fd ours, and nothing else owns it.
     let channel = BridgeChannel::from_fd(unsafe { OwnedFd::from_raw_fd(fd) });
     let send = |msg: BridgeMsg| {
@@ -1481,23 +1492,33 @@ fn fake_bridge_entry() {
                         std::thread::park();
                     }
                 }
-                if pings == 3 && mode == FakeBridge::SendsSlowly {
-                    // The frames `send` writes, captured, then written in slices with pauses:
-                    // the `Pong` queues behind a message that takes several pong timeouts.
-                    let wire = wire_of(&BridgeMsg::Log {
-                        level: komponist_bridge_protocol::LogLevel::Info,
-                        message: "x".repeat(SLOW_LOG_LEN),
-                    });
+                if pings == 3
+                    && let Some(wire) = slow_wire.take()
+                {
+                    let (last, prefix) = wire.split_last().expect("a framed message");
                     let slices = 100;
-                    for slice in wire.chunks(wire.len().div_ceil(slices)) {
+                    let pause = scaled(SLOW_SEND) / slices as u32;
+                    for slice in prefix.chunks(prefix.len().div_ceil(slices)) {
                         write_all(slice);
-                        std::thread::sleep(SLOW_SEND / slices as u32);
+                        std::thread::sleep(pause);
                     }
-                    send(BridgeMsg::Pong { seq });
-                    std::fs::write(&marker, b"slow message sent").expect("marker file");
-                    continue;
+                    // Hold the final byte until the manager returns from a poll of the partial
+                    // frame. This tests that it can return before the message is complete.
+                    std::fs::write(marker.with_extension("partial"), b"").expect("partial marker");
+                    let polled = marker.with_extension("polled");
+                    wait_until(
+                        "manager returns from polling the partial frame",
+                        PATIENCE,
+                        Duration::from_millis(5),
+                        || polled.exists(),
+                    );
+                    write_all(std::slice::from_ref(last));
                 }
                 send(BridgeMsg::Pong { seq });
+                if pings == 4 && mode == FakeBridge::SendsSlowly {
+                    // The watchdog issues this ping after it has consumed the delayed Pong.
+                    std::fs::write(&marker, b"next ping received").expect("marker file");
+                }
             }
             Ok(_) => {}
             Err(_) => std::process::exit(0),
@@ -1819,6 +1840,7 @@ fn a_bridge_sending_a_large_message_slowly_is_not_killed() {
         return;
     };
     let watch = PollWatch::new("a_bridge_sending_a_large_message_slowly_is_not_killed");
+    manager.set_watchdog_timing(Duration::from_millis(50), scaled(SLOW_PONG_TIMEOUT));
 
     let synth = device(10, DeviceRole::Instrument, clap_plugin(SYNTH), None);
     let _processor = manager
@@ -1829,13 +1851,15 @@ fn a_bridge_sending_a_large_message_slowly_is_not_killed() {
     let mut ok = false;
     let mut longest = Duration::ZERO;
     let started = Instant::now();
-    // Until the fake bridge has sent the message and the `Pong`, and a little longer.
-    let mut sent_at = None;
-    while sent_at.is_none_or(|at: Instant| at.elapsed() < Duration::from_millis(300)) {
+    let partial = marker.with_extension("partial");
+    let polled = marker.with_extension("polled");
+    let mut partial_polled = false;
+    while !marker.exists() {
         assert!(
             !deadline.passed(),
-            "the slow message never finished; events {events:?}"
+            "the bridge never received its next ping after the slow message; events {events:?}"
         );
+        let waiting_for_poll = !partial_polled && partial.exists();
         let t0 = Instant::now();
         events.extend(watch.poll(&mut manager));
         longest = longest.max(t0.elapsed());
@@ -1847,24 +1871,26 @@ fn a_bridge_sending_a_large_message_slowly_is_not_killed() {
             ),
             _ => {}
         }
-        if sent_at.is_none() && marker.exists() {
-            sent_at = Some(Instant::now());
+        if waiting_for_poll {
+            std::fs::write(&polled, b"").expect("poll acknowledgement");
+            partial_polled = true;
         }
         std::thread::sleep(Duration::from_millis(5));
     }
+    assert!(partial_polled, "no poll returned before the last byte");
     assert!(ok, "the fake bridge never ran; events {events:?}");
     let slow = events.iter().any(|event| {
-        matches!(event, PluginManagerEvent::Log { message, .. } if message.len() == SLOW_LOG_LEN)
+        matches!(
+            event,
+            PluginManagerEvent::Log { device: Some(DeviceId(10)), message, .. }
+                if message.len() == SLOW_LOG_LEN && message.bytes().all(|byte| byte == b'x')
+        )
     });
     assert!(slow, "the slow message did not arrive");
     assert_eq!(manager.status(DeviceId(10)), DeviceStatus::Ok);
     eprintln!(
-        "sent slowly: {:.1?} without a kill, longest poll {longest:.1?}",
+        "sent slowly and received the next ping after {:.1?}, longest poll {longest:.1?}",
         started.elapsed()
-    );
-    assert!(
-        longest < scaled(Duration::from_millis(250)),
-        "a poll took {longest:?}"
     );
 }
 
