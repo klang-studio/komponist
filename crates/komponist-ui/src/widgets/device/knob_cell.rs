@@ -29,6 +29,7 @@ pub struct KnobCell<'a> {
     default: f64,
     bipolar: bool,
     large: bool,
+    horizontal: bool,
     format: Option<Formatter<'a>>,
     parse: Option<Parser<'a>>,
     options: KnobCellOptions,
@@ -45,6 +46,7 @@ impl<'a> KnobCell<'a> {
             default: 0.0,
             bipolar: false,
             large: false,
+            horizontal: false,
             format: None,
             parse: None,
             options: KnobCellOptions::default(),
@@ -80,6 +82,13 @@ impl<'a> KnobCell<'a> {
         self
     }
 
+    /// A normal knob with its caption and value beside it in a two-column cell.
+    #[must_use]
+    pub fn horizontal(mut self) -> Self {
+        self.horizontal = true;
+        self
+    }
+
     /// The text of a value.
     #[must_use]
     pub fn format(mut self, format: impl 'a + Fn(f64) -> String) -> Self {
@@ -111,7 +120,10 @@ impl<'a> KnobCell<'a> {
 
     /// The size of the cell.
     pub fn size(&self) -> egui::Vec2 {
-        vec2(cell_width(if self.large { 2 } else { 1 }), cell_height(1))
+        vec2(
+            cell_width(if self.large || self.horizontal { 2 } else { 1 }),
+            cell_height(1),
+        )
     }
 }
 
@@ -125,14 +137,19 @@ impl Widget for KnobCell<'_> {
             default,
             bipolar,
             large,
+            horizontal,
             format,
             parse,
             options,
             redirect,
         } = self;
         let (cell, _) = ui.allocate_exact_size(size, Sense::hover());
-        let layout = if large {
-            let d = widget::knob_large::DIAMETER;
+        let layout = if large || horizontal {
+            let d = if large {
+                widget::knob_large::DIAMETER
+            } else {
+                widget::knob::DIAMETER
+            };
             let knob = Rect::from_min_size(
                 pos2(
                     cell.left() + metrics::KNOB_LARGE_PAD_LEFT,
@@ -196,8 +213,8 @@ impl Widget for KnobCell<'_> {
         let response = child.add(knob);
         let shown = text_of(*value);
         let painter = child.painter();
-        if large {
-            paint_large_text(painter, cell, layout.knob, &name, &shown);
+        if large || horizontal {
+            paint_side_text(painter, cell, layout.knob, &name, &shown, large);
             super::paint_automation_dot(painter, cell, options.automation_dot);
         } else {
             let plain = KnobCellOptions {
@@ -212,11 +229,22 @@ impl Widget for KnobCell<'_> {
 
 /// Name and value to the right of a large knob, centred vertically as a block
 /// (`W_knobL`: name 12, `gap:2px`, value `type.value.m` 16).
-fn paint_large_text(painter: &egui::Painter, cell: Rect, knob: Rect, name: &str, value: &str) {
+fn paint_side_text(
+    painter: &egui::Painter,
+    cell: Rect,
+    knob: Rect,
+    name: &str,
+    value: &str,
+    large: bool,
+) {
     let ppp = painter.pixels_per_point();
     let x = knob.right() + metrics::KNOB_LARGE_GAP;
     let room = (cell.right() - x).max(0.0);
-    let value_style = typography::DEVICE_VALUE_LARGE;
+    let value_style = if large {
+        typography::DEVICE_VALUE_LARGE
+    } else {
+        typography::SMALL
+    };
     let block = LABEL.line_height + metrics::KNOB_LARGE_TEXT_GAP + value_style.line_height;
     let y = cell.center().y - block / 2.0;
     let name_col = color::TEXT_2;

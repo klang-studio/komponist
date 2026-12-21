@@ -258,3 +258,11 @@ fn cpu_per_effect() {
         &[("room", 2.0), ("modulation", 1.0)],
     );
 }
+
+#[test]
+#[ignore = "same-machine DSP comparison"]
+fn dsp_baseline() {
+    use komponist_device_core::testing::{Effect, baseline};
+    let device = Effect::new(&crate::SPEC, crate::dsp);
+    baseline::report_impulse(device, "Large Hall");
+}

@@ -68,7 +68,7 @@ impl Neck {
         }
     }
     /// Nominal scale lengths shared with the Pick spike.
-    pub(crate) fn scale_mm(self) -> f32 {
+    pub fn scale_mm(self) -> f32 {
         match self.build {
             Build::Classical => 650.0,
             Build::Bass { .. } => 864.0,
@@ -80,6 +80,11 @@ impl Neck {
     pub(super) fn distance_mm(self, from: u8, to: u8) -> f32 {
         let remaining = |f: u8| (-f32::from(f) / 12.0).exp2();
         self.scale_mm() * (remaining(from) - remaining(to)).abs()
+    }
+
+    /// Open pitches, low to high, before applying the capo.
+    pub fn open_keys(&self) -> &[u8] {
+        &self.open[..self.count]
     }
 
     pub fn courses(&self) -> usize {

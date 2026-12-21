@@ -487,3 +487,26 @@ fn the_acoustic_models_share_tuning_and_switch_held_notes_to_electric_in_realtim
         organ.reset();
     });
 }
+
+#[test]
+fn pipe_chord_ignores_host_partitions() {
+    use komponist_device_core::testing::{Effect, baseline};
+    baseline::assert_partition(
+        Effect::new(&SPEC, dsp),
+        "Plenum",
+        &[60, 64, 67, 72],
+        44_100.,
+        // The unmodified Plenum render differs by 1.94e-7 across host
+        // partitions on arm64. Identical partitions still require exact bits.
+        5e-7,
+    );
+}
+
+#[test]
+#[ignore = "same-machine DSP comparison in release mode"]
+fn dsp_baseline() {
+    use komponist_device_core::testing::{Effect, baseline};
+    for name in ["Gospel", "Flute Choir", "Trumpet Solo", "Musette"] {
+        baseline::report(Effect::new(&SPEC, dsp), name, &[60, 64, 67, 72]);
+    }
+}

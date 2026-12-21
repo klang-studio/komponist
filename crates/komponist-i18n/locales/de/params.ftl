@@ -1728,6 +1728,7 @@ pipe-bass-8 = Bass 8′
 pipe-bass-level = Bass-Pegel
 pipe-drive = Drive
 pipe-rotor-speed = Rotor
+pipe-card-speed = Geschwindigkeit
 pipe-rotor-acceleration = Beschleunigung
 pipe-rotor-balance = Horn/Trommel
 pipe-rotor-mics = Mikrofone
@@ -1796,7 +1797,7 @@ pipe-wind-stability = Windstabilität
 pipe-tremulant-depth = Tremulant-Tiefe
 pipe-tremulant-rate = Tremulant-Tempo
 pipe-swell = Schwellwerk
-pipe-temperament = Temperatur
+pipe-temperament = Temperierung
 pipe-temperament-key = Grundton
 pipe-equal = Gleichstufig
 pipe-werckmeister = Werckmeister III
@@ -1847,6 +1848,7 @@ pipe-acc-card-response = Anspr.
 kessel-canvas-acoustic = Akustisch
 kessel-canvas-analog = Analog
 kessel-canvas-fm = FM
+kessel-canvas-detail = Detail
 kessel-canvas-part = Teil laden
 kessel-canvas-strike = Anschlagen
 kessel-canvas-hit = Schlag
@@ -2320,23 +2322,15 @@ pick-distance = Abstand
 # Pick, acoustic guitar controls (#614).
 pick-card-point = Ort (mm)
 # Pick, acoustic guitar controls (#614).
-pick-card-volume = Pegel
-# Pick, acoustic guitar controls (#614).
 pick-card-vibrato-rate = Vibrato
 # Pick, acoustic guitar controls (#614).
 pick-card-bend-range = Bend
-# Pick, acoustic guitar controls (#614).
-pick-card-muted = Stumm
 # Pick, acoustic guitar controls (#614).
 pick-card-noises = Geräusch
 # Pick, acoustic guitar controls (#614).
 pick-card-capo = Kapo
 # Pick, acoustic guitar controls (#614).
 pick-card-age = Alter
-# Pick, acoustic guitar controls (#614).
-pick-card-resonance = Mitsch.
-# Pick, acoustic guitar controls (#614).
-pick-card-strum-time = Zeit
 # Pick, acoustic guitar controls (#614).
 pick-card-mute = Dämpf.
 # Pick, acoustic guitar controls (#614).
@@ -2389,3 +2383,23 @@ pick-profile = Plektrum
 pick-profile-choice-0 = Basis
 pick-profile-choice-1 = Mild
 pick-profile-choice-2 = Weich
+# Pick, design B, instrument page (#616).
+pick-view-guitar = Gitarre
+# Pick, design B, instrument page (#616).
+pick-view-instrument = Instrument
+# Pick, design B, instrument page (#616).
+pick-view-string = Saite
+# Pick, design B, instrument page (#616).
+pick-view-fret = Bund
+# Pick, design B, instrument page (#616).
+pick-view-capo = Kapo
+# Pick, design B, instrument page (#616).
+pick-view-open = Leer
+# Pick, design B, instrument page (#616).
+pick-view-style = Technik
+# Pick, design B, instrument page (#616).
+pick-view-enabled = Kapo aktiv
+# Pick, design B, instrument page (#616).
+pick-view-pickup = Pickup
+# Pick, design B, instrument page (#616).
+pick-view-play = Spiel

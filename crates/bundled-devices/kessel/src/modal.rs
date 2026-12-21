@@ -150,7 +150,7 @@ impl ModalBank {
         for g in 0..self.groups {
             for l in 0..LANES {
                 let w = (w0 * self.freq[g][l] * s).min(3.1);
-                let r = (-6.907_755 / (self.t60[g][l].max(1e-3) * self.fs)).exp();
+                let r = crate::filter::t60_coef(self.t60[g][l].max(1e-3), self.fs);
                 let (sn, cs) = w.sin_cos();
                 self.cr[g][l] = r * cs;
                 self.ci[g][l] = r * sn;

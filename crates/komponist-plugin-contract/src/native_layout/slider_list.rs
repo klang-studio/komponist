@@ -190,6 +190,18 @@ impl NativeLayout {
             if let Some(labels) = &section.labels {
                 self.validate_labels(labels, locales, true)?;
             }
+            for row in &section.rows {
+                if let Some(bypass) = &row.bypass {
+                    self.validate_labels(&bypass.labels, locales, true)?;
+                    check(
+                        row.param_id != bypass.param_id
+                            && self
+                                .parameter_value_table(row.param_id)
+                                .is_some_and(|table| table.groups.is_empty()),
+                        "bypass requires a flat value table",
+                    )?;
+                }
+            }
             for labels in section
                 .rows
                 .iter()
@@ -228,6 +240,16 @@ pub(super) fn validate_slider_rows(
         .flat_map(|list| list.sections.iter().flatten())
         .flat_map(|section| &section.rows)
     {
+        if let Some(bypass) = &row.bypass {
+            let switch = ids[&bypass.param_id];
+            check(
+                switch.min == 0.
+                    && switch.max == 1.
+                    && switch.step_count == 1
+                    && switch.flags & crate::params::param_flags::STEPPED != 0,
+                "row bypass must be a switch",
+            )?;
+        }
         if let Some(condition) = row.shown_when {
             let p = ids[&condition.param_id];
             check(
@@ -246,6 +268,7 @@ mod tests {
 
     fn row(param_id: u32, shown_when: Option<(u32, f64, f64)>) -> SliderRow {
         SliderRow {
+            bypass: None,
             param_id,
             labels: None,
             card_labels: None,

@@ -4,131 +4,66 @@ pub const PI: f32 = std::f32::consts::PI;
 pub const TAU: f32 = std::f32::consts::TAU;
 
 #[derive(Clone)]
-pub struct Rng(pub u32);
+pub struct Rng(klang_dsp::rng::Rng);
+
 impl Rng {
     pub fn new(seed: u32) -> Self {
-        Rng(seed.wrapping_mul(2_654_435_761).max(1))
+        Self(klang_dsp::rng::Rng::from_index(seed))
     }
-    #[inline]
-    pub fn next_u32(&mut self) -> u32 {
-        let mut x = self.0;
-        x ^= x << 13;
-        x ^= x >> 17;
-        x ^= x << 5;
-        self.0 = x;
-        x
-    }
-    /// Uniform in [-1, 1).
+
     #[inline]
     pub fn bi(&mut self) -> f32 {
-        (self.next_u32() as f32 / 2_147_483_648.0) - 1.0
+        self.0.rounded_bipolar()
     }
-    /// Uniform in [0, 1).
+
     #[inline]
     pub fn uni(&mut self) -> f32 {
-        self.next_u32() as f32 / 4_294_967_296.0
+        self.0.rounded_unipolar()
     }
+
     /// Approximately normal (sum of four uniforms), unit variance.
     #[inline]
     pub fn gauss(&mut self) -> f32 {
         (self.bi() + self.bi() + self.bi() + self.bi()) * 0.866
     }
 }
-pub fn midi_hz(n: f32, a4: f32) -> f32 {
-    a4 * 2f32.powf((n - 69.0) / 12.0)
-}
+pub use komponist_device_core::dsp::tuned_hz as midi_hz;
 pub fn smoothing(t: f32, rate: f32) -> f32 {
-    1.0 - (-1.0 / (t.max(1e-6) * rate)).exp()
+    1.0 - komponist_device_core::dsp::smooth_coeff(t.max(1e-6), 1, rate)
 }
-/// RBJ biquad, transposed direct form II.
-#[derive(Clone, Default)]
+pub use klang_dsp::biquad::Rbj as Kind;
+use klang_dsp::biquad::{Biquad as FilterState, BiquadCoefs};
+
+#[derive(Clone)]
 pub struct Biquad {
-    b0: f32,
-    b1: f32,
-    b2: f32,
-    a1: f32,
-    a2: f32,
-    z1: f32,
-    z2: f32,
+    coefs: BiquadCoefs,
+    state: FilterState,
 }
-pub enum Kind {
-    Hp,
 
-    Peak(f32),
-    LowShelf(f32),
-    HighShelf(f32),
-}
 impl Biquad {
-    pub fn reset(&mut self) {
-        self.z1 = 0.;
-        self.z2 = 0.;
+    pub fn new(kind: Kind, f: f32, q: f32) -> Self {
+        Self::new_fs(kind, f, q, FS)
     }
 
-    pub fn new(kind: Kind, f: f32, q: f32) -> Self {
-        let mut b = Biquad::default();
-        b.set(kind, f, q);
-        b
+    fn new_fs(kind: Kind, f: f32, q: f32, fs: f32) -> Self {
+        let w = TAU * f.clamp(5.0, 0.49 * fs) / fs;
+        Self {
+            coefs: kind.coefficients(w.sin_cos(), q, f32::powf, f32::sqrt),
+            state: FilterState::default(),
+        }
     }
+
     pub fn set(&mut self, kind: Kind, f: f32, q: f32) {
-        let w = TAU * f.clamp(5.0, 0.49 * FS) / FS;
-        let (s, c) = w.sin_cos();
-        let al = s / (2.0 * q);
-        let (b0, b1, b2, a0, a1, a2) = match kind {
-            Kind::Hp => (
-                (1.0 + c) / 2.0,
-                -(1.0 + c),
-                (1.0 + c) / 2.0,
-                1.0 + al,
-                -2.0 * c,
-                1.0 - al,
-            ),
-            Kind::Peak(g) => {
-                let a = 10f32.powf(g / 40.0);
-                (
-                    1.0 + al * a,
-                    -2.0 * c,
-                    1.0 - al * a,
-                    1.0 + al / a,
-                    -2.0 * c,
-                    1.0 - al / a,
-                )
-            }
-            Kind::LowShelf(g) | Kind::HighShelf(g) => {
-                let a = 10f32.powf(g / 40.0);
-                let sq = 2.0 * a.sqrt() * al;
-                if matches!(kind, Kind::LowShelf(_)) {
-                    (
-                        a * ((a + 1.0) - (a - 1.0) * c + sq),
-                        2.0 * a * ((a - 1.0) - (a + 1.0) * c),
-                        a * ((a + 1.0) - (a - 1.0) * c - sq),
-                        (a + 1.0) + (a - 1.0) * c + sq,
-                        -2.0 * ((a - 1.0) + (a + 1.0) * c),
-                        (a + 1.0) + (a - 1.0) * c - sq,
-                    )
-                } else {
-                    (
-                        a * ((a + 1.0) + (a - 1.0) * c + sq),
-                        -2.0 * a * ((a - 1.0) + (a + 1.0) * c),
-                        a * ((a + 1.0) + (a - 1.0) * c - sq),
-                        (a + 1.0) - (a - 1.0) * c + sq,
-                        2.0 * ((a - 1.0) - (a + 1.0) * c),
-                        (a + 1.0) - (a - 1.0) * c - sq,
-                    )
-                }
-            }
-        };
-        self.b0 = b0 / a0;
-        self.b1 = b1 / a0;
-        self.b2 = b2 / a0;
-        self.a1 = a1 / a0;
-        self.a2 = a2 / a0;
+        self.coefs = Self::new(kind, f, q).coefs;
     }
+
     #[inline]
     pub fn tick(&mut self, x: f32) -> f32 {
-        let y = self.b0 * x + self.z1;
-        self.z1 = self.b1 * x - self.a1 * y + self.z2;
-        self.z2 = self.b2 * x - self.a2 * y;
-        y
+        self.state.tick(x, &self.coefs)
+    }
+
+    pub fn reset(&mut self) {
+        self.state.reset();
     }
 }
 
@@ -236,9 +171,9 @@ impl<const N: usize> DelayLine<N> {
     }
     #[inline]
     pub fn interpolate(&self, tap: CubicTap) -> [f32; N] {
-        let start = self.w.wrapping_sub(tap.offset + 1) & self.mask;
+        let start = self.w.wrapping_sub(tap.0.offset + 1) & self.mask;
         let y = &self.buf[start..start + 4];
-        let [a, b, c, d] = tap.weights;
+        let [a, b, c, d] = tap.0.weights;
         std::array::from_fn(|i| a * y[3][i] + b * y[2][i] + c * y[1][i] + d * y[0][i])
     }
 }
@@ -266,32 +201,20 @@ impl DelayLine<1> {
 
 /// Coefficients stay fixed between delay-length updates.
 #[derive(Clone, Copy)]
-pub struct CubicTap {
-    offset: usize,
-    weights: [f32; 4],
-}
+pub struct CubicTap(klang_dsp::interpolation::CubicTap);
+
 impl CubicTap {
     #[inline]
     pub fn new(d: f32) -> Self {
-        let d = d.max(2.0);
-        let i = d.floor();
-        let f = d - i;
-        let i = i as usize;
-        let c0 = -f * (f - 1.0) * (f - 2.0) * (1.0 / 6.0);
-        let c1 = (f + 1.0) * (f - 1.0) * (f - 2.0) * 0.5;
-        let c2 = -(f + 1.0) * f * (f - 2.0) * 0.5;
-        let c3 = (f + 1.0) * f * (f - 1.0) * (1.0 / 6.0);
-        Self {
-            offset: i,
-            weights: [c0, c1, c2, c3],
-        }
+        // With the last sample at delay one, all four points exist from delay two.
+        Self(klang_dsp::interpolation::CubicTap::new(d.max(2.0)))
     }
 }
 
 /// Phase delay (samples) at f of the loss filter y = g((1−p) x + p y₋₁) at rate fs.
 pub fn lossfilt_phase_delay(p: f32, f: f32, fs: f32) -> f32 {
     let w = TAU * f / fs;
-    (p * w.sin()).atan2(1.0 - p * w.cos()) / w
+    klang_synth::waveguide::Frequency::new(w, (w.sin(), w.cos())).one_pole_delay(p, f32::atan2)
 }
 
 /// Phase delay (samples) at f of a first-order allpass (a + z⁻¹)/(1 + a z⁻¹) at rate fs.

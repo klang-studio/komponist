@@ -1728,6 +1728,7 @@ pipe-bass-8 = Bass 8′
 pipe-bass-level = Bass level
 pipe-drive = Drive
 pipe-rotor-speed = Rotor
+pipe-card-speed = Speed
 pipe-rotor-acceleration = Acceleration
 pipe-rotor-balance = Horn/drum
 pipe-rotor-mics = Mics
@@ -1847,6 +1848,7 @@ pipe-acc-card-response = Response
 kessel-canvas-acoustic = Acoustic
 kessel-canvas-analog = Analog
 kessel-canvas-fm = FM
+kessel-canvas-detail = Detail
 kessel-canvas-part = Load part
 kessel-canvas-strike = Strike
 kessel-canvas-hit = Hit
@@ -2286,23 +2288,15 @@ pick-distance = Distance
 # Pick, acoustic guitar controls (#614).
 pick-card-point = Point
 # Pick, acoustic guitar controls (#614).
-pick-card-volume = Volume
-# Pick, acoustic guitar controls (#614).
 pick-card-vibrato-rate = Vibrato
 # Pick, acoustic guitar controls (#614).
 pick-card-bend-range = Bend
-# Pick, acoustic guitar controls (#614).
-pick-card-muted = Muted
 # Pick, acoustic guitar controls (#614).
 pick-card-noises = Noises
 # Pick, acoustic guitar controls (#614).
 pick-card-capo = Capo
 # Pick, acoustic guitar controls (#614).
 pick-card-age = Age
-# Pick, acoustic guitar controls (#614).
-pick-card-resonance = Symp.
-# Pick, acoustic guitar controls (#614).
-pick-card-strum-time = Time
 # Pick, acoustic guitar controls (#614).
 pick-card-mute = Mute
 # Pick, acoustic guitar controls (#614).
@@ -2355,3 +2349,23 @@ pick-profile = Plectrum
 pick-profile-choice-0 = Base
 pick-profile-choice-1 = Mild
 pick-profile-choice-2 = Deep
+# Pick, design B, instrument page (#616).
+pick-view-guitar = Guitar
+# Pick, design B, instrument page (#616).
+pick-view-instrument = Instrument
+# Pick, design B, instrument page (#616).
+pick-view-string = String
+# Pick, design B, instrument page (#616).
+pick-view-fret = fret
+# Pick, design B, instrument page (#616).
+pick-view-capo = Capo
+# Pick, design B, instrument page (#616).
+pick-view-open = Open
+# Pick, design B, instrument page (#616).
+pick-view-style = Style
+# Pick, design B, instrument page (#616).
+pick-view-enabled = Capo on
+# Pick, design B, instrument page (#616).
+pick-view-pickup = Pickup
+# Pick, design B, instrument page (#616).
+pick-view-play = Playing

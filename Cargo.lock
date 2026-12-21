@@ -2680,6 +2680,7 @@ name = "komponist-arpeggiator"
 version = "0.2.0"
 dependencies = [
  "assert_no_alloc",
+ "klang-dsp",
  "komponist-device-core",
  "komponist-i18n",
  "komponist-model",
@@ -2909,6 +2910,7 @@ dependencies = [
  "komponist-i18n",
  "komponist-model",
  "komponist-pick",
+ "komponist-tokens",
  "nice-plug",
  "serde_json",
 ]
@@ -3153,6 +3155,7 @@ name = "komponist-hall"
 version = "0.2.0"
 dependencies = [
  "assert_no_alloc",
+ "klang-dsp",
  "komponist-device-core",
  "komponist-i18n",
  "komponist-model",
@@ -3187,6 +3190,7 @@ version = "0.2.0"
 dependencies = [
  "assert_no_alloc",
  "hound",
+ "klang-dsp",
  "komponist-device-core",
  "komponist-i18n",
  "komponist-model",
@@ -3255,6 +3259,7 @@ version = "0.2.0"
 dependencies = [
  "assert_no_alloc",
  "klang-dsp",
+ "klang-synth",
  "komponist-device-core",
  "komponist-i18n",
  "komponist-model",
@@ -3267,6 +3272,7 @@ version = "0.2.0"
 dependencies = [
  "assert_no_alloc",
  "crossbeam-queue",
+ "klang-dsp",
  "komponist-device-core",
  "komponist-i18n",
  "komponist-model",
@@ -3385,6 +3391,8 @@ name = "komponist-quartett"
 version = "0.2.0"
 dependencies = [
  "assert_no_alloc",
+ "klang-dsp",
+ "klang-synth",
  "komponist-device-core",
  "komponist-i18n",
  "komponist-model",

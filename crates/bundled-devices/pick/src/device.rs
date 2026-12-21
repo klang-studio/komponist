@@ -1,13 +1,13 @@
 use komponist_device_core::{
     CatalogSpec, Preset, Spec, SpecCache,
-    layout::{knob, param},
+    layout::{knob, knob_large, single_page},
 };
 use komponist_i18n::Lang;
 use komponist_model::{
     DeviceRole,
     params::{
-        ParamId, ParamInfo, ParamKind, Unit,
-        layout::{Cell, DeviceLayout, Half, Page, WidgetKind},
+        ParamInfo, ParamKind, Unit,
+        layout::{Cell, DeviceLayout, WidgetKind},
     },
 };
 
@@ -57,6 +57,7 @@ pub(crate) enum Wire {
     Legato = 75,
     SlideTime = 76,
     Mute = 77,
+    CapoOn = 78,
     Build = 128,
     Age = 129,
     Resonance = 130,
@@ -159,6 +160,7 @@ const TABLE: &[Entry] = &[
     (Legato, "legato", Lang::pick_legato, "playing"),
     (SlideTime, "slide_time", Lang::pick_slide_time, "playing"),
     (Mute, "mute", Lang::pick_mute, "playing"),
+    (CapoOn, "capo_on", Lang::pick_view_enabled, "strings"),
     (Build, "build", Lang::pick_build, "strings"),
     (Age, "age", Lang::pick_age, "strings"),
     (Resonance, "resonance", Lang::pick_resonance, "body"),
@@ -315,7 +317,8 @@ fn params(t: Lang) -> Vec<ParamInfo> {
                     0.0,
                     Unit::None,
                 ),
-                Capo => (ParamKind::Int { min: 0, max: 12 }, 0.0, Unit::None),
+                Capo => (ParamKind::Int { min: 1, max: 12 }, 1.0, Unit::None),
+                CapoOn => (ParamKind::Bool, 0., Unit::None),
                 Position => (ParamKind::Int { min: 0, max: 20 }, 0.0, Unit::None),
                 OpenStrings => (ParamKind::Bool, 1.0, Unit::None),
                 Strum => (ParamKind::Bool, 1.0, Unit::None),
@@ -542,83 +545,16 @@ fn presets() -> &'static [Preset] {
     ];
     BANK
 }
-fn layout(t: Lang) -> DeviceLayout {
-    use Half::{Bottom, Top};
+fn layout(_: Lang) -> DeviceLayout {
     use komponist_model::params::layout::CellParam;
-    let page = |name: &str, cells| Page {
-        name: name.into(),
-        cols: 8,
-        cells,
-        dividers: vec![],
-    };
-    let choice =
-        |col, row, half, id| Cell::half(col, row, 2, half, WidgetKind::Dropdown, param(id));
-    let toggle =
-        |col, row, half, id| Cell::half(col, row, 2, half, WidgetKind::ToggleButton, param(id));
-    DeviceLayout::paged(vec![
-        page(
-            t.pick_playing(),
-            vec![
-                choice(0, 0, Top, "articulation"),
-                choice(0, 0, Bottom, "pluck"),
-                choice(2, 0, Top, "legato"),
-                toggle(2, 0, Bottom, "let_ring"),
-                knob(4, 0, "hardness"),
-                knob(5, 0, "point"),
-                knob(6, 0, "variation"),
-                knob(7, 0, "volume"),
-                toggle(0, 1, Top, "strum"),
-                choice(0, 1, Bottom, "direction"),
-                choice(2, 1, Top, "grid"),
-                choice(2, 1, Bottom, "profile").enabled_when(ParamId::new("model"), 1., 1.),
-                choice(0, 2, Top, "model"),
-                knob(4, 1, "window"),
-                knob(5, 1, "strum_time"),
-                knob(6, 1, "muted"),
-                knob(7, 1, "noises"),
-                knob(4, 2, "slide_time"),
-                knob(5, 2, "mute"),
-                knob(6, 2, "vibrato_rate"),
-                knob(7, 2, "bend_range"),
-            ],
-        ),
-        page(
-            t.pick_strings(),
-            vec![
-                Cell::span(2, 0, 6, 2, WidgetKind::Canvas, CellParam::None),
-                choice(0, 0, Top, "build").enabled_when(ParamId::new("model"), 0., 0.),
-                choice(0, 0, Bottom, "string_tuning"),
-                toggle(0, 1, Top, "open_strings"),
-                choice(0, 1, Bottom, "mic").enabled_when(ParamId::new("model"), 0., 0.),
-                knob(0, 2, "tuning"),
-                knob(1, 2, "capo").enabled_when(ParamId::new("model"), 0., 1.),
-                knob(2, 2, "position"),
-                knob(3, 2, "age"),
-                knob(4, 2, "buzz"),
-                knob(5, 2, "resonance").enabled_when(ParamId::new("model"), 0., 0.),
-                knob(6, 2, "distance").enabled_when(ParamId::new("model"), 0., 0.),
-            ],
-        ),
-        page(
-            t.pick_amp(),
-            vec![
-                choice(0, 0, Top, "pickup_select").enabled_when(ParamId::new("model"), 1., 1.),
-                choice(0, 0, Bottom, "pickup_type").enabled_when(ParamId::new("model"), 1., 1.),
-                choice(2, 0, Top, "amp").enabled_when(ParamId::new("model"), 1., 1.),
-                choice(2, 0, Bottom, "cabinet").enabled_when(ParamId::new("model"), 1., 1.),
-                knob(4, 0, "tone").enabled_when(ParamId::new("model"), 1., 2.),
-                knob(5, 0, "gain").enabled_when(ParamId::new("model"), 1., 1.),
-                knob(6, 0, "mic_axis").enabled_when(ParamId::new("model"), 1., 2.),
-                toggle(0, 1, Top, "amp_off").enabled_when(ParamId::new("model"), 1., 1.),
-                choice(0, 2, Top, "bass_build").enabled_when(ParamId::new("model"), 2., 2.),
-                choice(0, 2, Bottom, "winding").enabled_when(ParamId::new("model"), 2., 2.),
-                choice(2, 2, Top, "bass_pickup").enabled_when(ParamId::new("model"), 2., 2.),
-                choice(2, 2, Bottom, "output").enabled_when(ParamId::new("model"), 2., 2.),
-                knob(4, 1, "bass").enabled_when(ParamId::new("model"), 1., 2.),
-                knob(5, 1, "mid").enabled_when(ParamId::new("model"), 1., 2.),
-                knob(6, 1, "treble").enabled_when(ParamId::new("model"), 1., 2.),
-                knob(4, 2, "drive").enabled_when(ParamId::new("model"), 2., 2.),
-            ],
-        ),
-    ])
+    single_page(
+        12,
+        vec![
+            Cell::span(0, 0, 8, 3, WidgetKind::Canvas, CellParam::None),
+            knob(8, 0, "articulation"),
+            knob(9, 0, "position"),
+            knob_large(10, 0, "volume"),
+            Cell::span(8, 1, 4, 2, WidgetKind::SliderList, CellParam::None),
+        ],
+    )
 }
