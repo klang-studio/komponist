@@ -22,9 +22,9 @@ pub enum Build {
 #[derive(Clone, Copy, Debug)]
 pub struct Neck {
     pub(super) build: Build,
-    pub(super) open: [u8; 6],
+    pub(crate) open: [u8; 6],
     pub(super) count: usize,
-    pub(super) capo: u8,
+    pub(crate) capo: u8,
     last: u8,
 }
 

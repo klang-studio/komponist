@@ -39,7 +39,9 @@ fn the_fixture_catalog_resolves_shipped_devices_and_reports_unavailable_plugins(
     let Some(hexa) = shipped(&host, "hexa") else {
         return;
     };
-    assert_eq!(host.catalog().entries().len(), 18);
+    assert_eq!(host.catalog().entries().len(), 19);
+    let pick = shipped(&host, "pick").expect("Pick in the verified catalog");
+    assert_eq!(host.role(&pick), Some(DeviceRole::Instrument));
     let wind = shipped(&host, "wind").expect("Wind in the verified catalog");
     assert_eq!(host.role(&wind), Some(DeviceRole::Instrument));
     let quartett = shipped(&host, "quartett").expect("Quartett in the verified catalog");

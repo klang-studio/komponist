@@ -67,3 +67,6 @@ device-description-quartett = One member of the violin family. Use four tracks f
 
 device-name-wind = Wind
 device-description-wind = Woodwinds and brass with adjustable bore geometry and breath control
+
+device-name-pick = Pick
+device-description-pick = Acoustic guitars with modelled strings and body
