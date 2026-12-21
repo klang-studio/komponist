@@ -352,7 +352,18 @@ fn toolbar(p: &mut Painter, drum: Drum, values: &Values<'_>, model: u8) {
 }
 
 fn handle(p: &mut Painter, values: &Values<'_>, param: &str, first: Point, key: u8) {
-    let x = first[0] + values.norm(param) * metrics::POINT_TRAVEL;
+    drag_point(p, values, param, first, metrics::POINT_TRAVEL, key);
+}
+
+fn drag_point(
+    p: &mut Painter,
+    values: &Values<'_>,
+    param: &str,
+    first: Point,
+    travel: f32,
+    key: u8,
+) {
+    let x = first[0] + values.norm(param) * travel;
     let y = first[1];
     let r = metrics::POINT_HIT;
     p.circle([x, y], metrics::POINT_RADIUS, Style::fill(role("text.1")));
@@ -363,7 +374,7 @@ fn handle(p: &mut Painter, values: &Values<'_>, param: &str, first: Point, key: 
         Action::Drag {
             x: Some(Axis {
                 param_id: values.wire(param),
-                per_unit: 1.0 / metrics::POINT_TRAVEL,
+                per_unit: 1.0 / travel,
             }),
             y: None,
         },

@@ -441,7 +441,7 @@ fn tom_detail_buttons_select_the_matching_part_in_each_model() {
             (
                 lang.choice_kessel_model_analog(),
                 [
-                    lang.kessel_canvas_trigger(),
+                    lang.kessel_canvas_noise(),
                     lang.kessel_canvas_resonator(),
                     lang.kessel_canvas_pitch(),
                 ],
@@ -515,6 +515,64 @@ fn clap_spread_drags_clear_of_the_envelope() {
                     .accesskit_node()
                     .is_selected(),
                 Some(true)
+            );
+        }
+    }
+}
+
+#[test]
+fn the_decay_point_edits_the_sounding_model_without_selecting_the_block() {
+    use crate::common::{author_base, step_until, ui::drag};
+
+    for lang in [Lang::De, Lang::En] {
+        let Some((app, device)) = app_with_kessel() else {
+            return;
+        };
+        let mut h = harness(app.with_lang(lang));
+        click_tab(&mut h, lang.page_kessel_kick());
+        let decay = lang.param_kessel_qualified(lang.page_kessel_kick(), lang.param_kessel_decay());
+        for (model, block, param) in [
+            (
+                lang.choice_kessel_model_analog(),
+                lang.kessel_canvas_resonator(),
+                "kick_analog_decay",
+            ),
+            (
+                lang.choice_kessel_model_fm(),
+                lang.kessel_canvas_carrier(),
+                "kick_fm_decay",
+            ),
+        ] {
+            click_option(&mut h, model);
+            let handle = h.get_by_role_and_label(Role::Slider, &decay).rect();
+            let target = h.get_by_role_and_label(Role::RadioButton, block).rect();
+            assert!(target.x_range().contains(handle.center().x));
+            assert!(target.bottom() <= handle.top() + 0.1);
+            let before = author_base(h.state(), device, param);
+            drag(
+                &mut h,
+                handle.center(),
+                handle.center() + egui::vec2(12.0, 0.0),
+            );
+            step_until(h.state_mut(), param, |app| {
+                author_base(app, device, param) > before
+            });
+            let selected = |h: &Harness<'_, App>| {
+                h.get_by_role_and_label(Role::Tab, block)
+                    .accesskit_node()
+                    .is_selected()
+            };
+            assert_eq!(selected(&h), Some(false));
+            click_option(&mut h, block);
+            assert_eq!(selected(&h), Some(true));
+            // Return to the first tab before switching models.
+            click_option(
+                &mut h,
+                if param == "kick_analog_decay" {
+                    lang.kessel_canvas_trigger()
+                } else {
+                    lang.kessel_canvas_modulator()
+                },
             );
         }
     }

@@ -117,6 +117,7 @@ fn canvas(key: &str) -> Canvas {
             "output",
         ],
         "toms" => &[
+            "noise",
             "stick",
             "head",
             "shell",
@@ -483,7 +484,7 @@ pub(in crate::view) fn layout(
                 let detail = Drum::Toms.detail();
                 let options = [
                     ["stick", "head", "shell"],
-                    ["trigger", "resonator", "pitch"],
+                    ["noise", "resonator", "pitch"],
                     ["modulator", "carrier", "pitch"],
                 ];
                 let pick = choice(panel, detail, Lang::kessel_canvas_detail, &options[0]);
