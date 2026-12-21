@@ -1728,6 +1728,7 @@ pipe-bass-8 = Bass 8′
 pipe-bass-level = Bass level
 pipe-drive = Drive
 pipe-rotor-speed = Rotor
+pipe-card-speed = Speed
 pipe-rotor-acceleration = Acceleration
 pipe-rotor-balance = Horn/drum
 pipe-rotor-mics = Mics
