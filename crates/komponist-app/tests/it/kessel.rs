@@ -200,14 +200,14 @@ fn snapshot_of_the_seven_pages() {
                         &mut h,
                         &format!("kessel-{name}-{tag}{suffix}"),
                     ));
-                    if name == "snare" && tag == "analog" {
+                    if name == "snare" {
                         click_option(&mut h, lang.label_kessel_clap());
                         click_detail(&mut h, lang.label_kessel_clap());
                         h.hover_at(Pos2::new(900.0, 300.0));
                         h.run_steps(8);
                         results.add(device_snapshot(
                             &mut h,
-                            &format!("kessel-clap-analog{suffix}"),
+                            &format!("kessel-clap-{tag}{suffix}"),
                         ));
                         click_option(&mut h, lang.kessel_canvas_hit());
                     }
@@ -397,20 +397,126 @@ fn the_kit_opens_a_part_and_the_canvas_auditions_it() {
 /// Each tom in the overview opens its own controls on the shared tom page.
 #[test]
 fn the_kit_opens_the_selected_tom() {
-    let Some((app, _)) = app_with_kessel() else {
-        return;
-    };
-    let mut h = harness(app.with_lang(Lang::En));
-    for name in ["Tom 2", "Tom 3", "Tom 1"] {
-        click_tab(&mut h, "Kit");
-        let target = h.get_by_role_and_label(Role::Button, name).rect().center();
-        click_at(&mut h, target);
-        h.run_steps(3);
-        assert!(
-            h.get_all_by_role_and_label(Role::RadioButton, name)
-                .any(|node| node.accesskit_node().toggled() == Some(egui::accesskit::Toggled::True)),
-            "{name}"
-        );
+    for lang in [Lang::De, Lang::En] {
+        let Some((app, device)) = app_with_kessel() else {
+            return;
+        };
+        let mut h = harness(app.with_lang(lang));
+        for (name, key) in [("Tom 2", 45), ("Tom 3", 43), ("Tom 1", 48)] {
+            click_tab(&mut h, "Kit");
+            let target = h.get_by_role_and_label(Role::Button, name).rect().center();
+            click_at(&mut h, target);
+            h.run_steps(3);
+            let label = format!("{}: {name}", lang.label_kessel_tom());
+            assert_eq!(
+                h.get_by_role_and_label(Role::RadioButton, &label)
+                    .accesskit_node()
+                    .is_selected(),
+                Some(true)
+            );
+            assert!(h.query_by_role_and_label(Role::RadioButton, name).is_none());
+            let strike = h
+                .get_by_role_and_label(Role::Button, lang.kessel_canvas_strike())
+                .rect()
+                .center();
+            click_at(&mut h, strike);
+            assert!(h.state().dispatched().any(|action| matches!(
+                action,
+                Action::Plugin(PluginAction::AuditionNote { device: id, key: note })
+                    if *id == device && *note == key
+            )));
+        }
+    }
+}
+
+#[test]
+fn tom_detail_buttons_select_the_matching_part_in_each_model() {
+    for lang in [Lang::De, Lang::En] {
+        let Some((app, _)) = app_with_kessel() else {
+            return;
+        };
+        let mut h = harness(app.with_lang(lang));
+        click_tab(&mut h, lang.page_kessel_toms());
+        for (model, details) in [
+            (
+                lang.choice_kessel_model_analog(),
+                [
+                    lang.kessel_canvas_trigger(),
+                    lang.kessel_canvas_resonator(),
+                    lang.kessel_canvas_pitch(),
+                ],
+            ),
+            (
+                lang.choice_kessel_model_fm(),
+                [
+                    lang.kessel_canvas_modulator(),
+                    lang.kessel_canvas_carrier(),
+                    lang.kessel_canvas_pitch(),
+                ],
+            ),
+            (
+                lang.choice_kessel_model_acoustic(),
+                [
+                    lang.label_kessel_card_stick(),
+                    lang.kessel_canvas_head(),
+                    lang.kessel_canvas_shell(),
+                ],
+            ),
+        ] {
+            click_option(&mut h, model);
+            for detail in details {
+                let label = format!("{}: {detail}", lang.kessel_canvas_detail());
+                click_option(&mut h, &label);
+                assert_eq!(
+                    h.get_by_role_and_label(Role::RadioButton, detail)
+                        .accesskit_node()
+                        .toggled(),
+                    Some(egui::accesskit::Toggled::True),
+                    "{model}: {detail}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn clap_spread_drags_clear_of_the_envelope() {
+    use crate::common::{author_base, step_until, ui::drag};
+    for lang in [Lang::De, Lang::En] {
+        let Some((app, device)) = app_with_kessel() else {
+            return;
+        };
+        let mut h = harness(app.with_lang(lang));
+        click_tab(&mut h, lang.page_kessel_snare());
+        click_option(&mut h, lang.label_kessel_clap());
+        let spread =
+            lang.param_kessel_qualified(lang.label_kessel_clap(), lang.param_kessel_spread());
+        for model in [
+            lang.choice_kessel_model_analog(),
+            lang.choice_kessel_model_fm(),
+        ] {
+            click_option(&mut h, model);
+            let envelope = lang.kessel_canvas_envelope();
+            let block = h.get_by_role_and_label(Role::RadioButton, envelope).rect();
+            let handle = h.get_by_role_and_label(Role::Slider, &spread).rect();
+            assert!(!block.intersects(handle));
+            let before = author_base(h.state(), device, "clap_analog_spread");
+            drag(
+                &mut h,
+                handle.center(),
+                handle.center() + egui::vec2(12.0, 0.0),
+            );
+            step_until(h.state_mut(), "Clap spread", |app| {
+                author_base(app, device, "clap_analog_spread") > before
+            });
+            click_option(&mut h, envelope);
+            assert_eq!(
+                h.get_by_role_and_label(Role::Tab, lang.label_kessel_clap())
+                    .accesskit_node()
+                    .is_selected(),
+                Some(true)
+            );
+        }
     }
 }
 

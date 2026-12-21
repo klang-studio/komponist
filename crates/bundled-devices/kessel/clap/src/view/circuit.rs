@@ -109,7 +109,7 @@ pub(super) fn part(p: &mut Painter, v: &Values<'_>, voice: Voice, fm: bool) {
                 "analog_decay",
             ),
             Drum::Toms => (
-                passive("trigger", Impulse),
+                adjustable("trigger", Noise, "analog_noise", 0),
                 adjustable("resonator", Wave, "analog_decay", 1),
                 passive("mixer", Wave),
                 adjustable("pitch", Envelope, "analog_depth", 2),
@@ -199,8 +199,19 @@ pub(super) fn part(p: &mut Painter, v: &Values<'_>, voice: Voice, fm: bool) {
         );
     }
     let id = parameter(prefix, handle_id);
-    p.line([269.0, 148.0], [363.0, 148.0], role("text.3"), 1.0);
-    handle(p, v, &id, [269.0, 148.0], key);
+    let start = if clap {
+        label(p, metrics::CLAP_CAPTION, "spread", role("text.2"));
+        metrics::CLAP_HANDLE
+    } else {
+        metrics::CIRCUIT_HANDLE
+    };
+    p.line(
+        start,
+        [start[0] + metrics::POINT_TRAVEL, start[1]],
+        role("text.3"),
+        1.0,
+    );
+    handle(p, v, &id, start, key);
 }
 
 fn parameter(prefix: &str, id: &str) -> String {

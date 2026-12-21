@@ -301,7 +301,7 @@ fn toolbar(p: &mut Painter, drum: Drum, values: &Values<'_>, model: u8) {
     let y = metrics::TOOLBAR_TOP;
     let h = metrics::TOOLBAR_HEIGHT;
     let (selector, variants) = drum.variants();
-    if variants.len() > 1 {
+    if variants.len() > 1 && drum != Drum::Toms {
         for (index, &(label, _)) in variants.iter().enumerate() {
             let rect = [36.0 + index as f32 * 60.0, y, 58.0, h];
             let short = match label {
