@@ -100,7 +100,7 @@ impl Guitar {
                 } else {
                     0
                 };
-            s.tune(key, neck.capo, p);
+            s.tune_open(key, neck.capo, p);
         }
     }
     pub fn event(&mut self, t: Timed, p: &Params) {
@@ -151,6 +151,8 @@ impl Guitar {
                         },
                         p,
                     );
+                    // A muted strum has no note ID and never receives Damp.
+                    s.release_after_tail();
                 }
             }
             Event::Lift { fret, .. } => {
@@ -193,6 +195,9 @@ impl Guitar {
         for s in &mut self.strings {
             if s.played {
                 played += s.tick(0., pitch, p[Wire::Buzz], frame);
+                if s.release_finished() {
+                    s.make_passive(p);
+                }
             } else {
                 passive += s.tick(self.bridge.drive, 1., 0., frame);
             }
