@@ -133,6 +133,8 @@ pub enum EditAction {
     /// Q: quantise the selected notes (all notes of the open clip without selection) to the piano
     /// roll grid.
     QuantizeSelection,
+    /// Extend selected notes to overlap the next selected onset.
+    LegatoSelection,
     /// ↑ ↓ / Shift ↑ ↓: transpose the selected notes by semitones (±1, ±12).
     TransposeSelection(i8),
     /// ← →: move the selected notes by grid steps.

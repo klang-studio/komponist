@@ -1306,6 +1306,47 @@ fn note_velocities() {
 }
 
 #[test]
+fn legato_follows_selected_onsets_and_preserves_the_last_chord() {
+    let f = fixture();
+    let (p, ids) = ok_with(add_notes(
+        &f.p,
+        f.midi,
+        &[
+            nn(130, 50, 50, 100),
+            nn(130, 90, 54, 90),
+            nn(180, 10, 52, 80),
+            nn(355, 370, 51, 100),
+            nn(355, 30, 58, 100),
+        ],
+    ));
+    let selected = [ids[4], ids[1], ids[3], ids[0]];
+    for (grid, overlap) in [(480, 15), (240, 8), (120, 4), (10, 1)] {
+        let q = ok(legato_notes(&p, f.midi, &selected, Tick(grid)));
+        for &id in &ids[..2] {
+            let mut expected = note(&p, f.midi, id);
+            expected.length = Tick(225 + overlap);
+            assert_eq!(note(&q, f.midi, id), expected);
+        }
+        for &id in &ids[2..] {
+            assert_eq!(note(&q, f.midi, id), note(&p, f.midi, id));
+        }
+    }
+    assert!(legato_notes(&p, f.midi, &selected, Tick::ZERO).is_err());
+}
+
+#[test]
+fn legato_never_shortens_existing_overlaps() {
+    let f = fixture();
+    let (p, ids) = ok_with(add_notes(
+        &f.p,
+        f.midi,
+        &[nn(0, 360, 60, 90), nn(240, 60, 64, 80)],
+    ));
+    let q = ok(legato_notes(&p, f.midi, &ids, Tick(240)));
+    assert_eq!(note(&q, f.midi, ids[0]).length, Tick(360));
+}
+
+#[test]
 fn quantize_like_the_prototype() {
     let f = fixture();
     let (p, ids) = ok_with(add_notes(

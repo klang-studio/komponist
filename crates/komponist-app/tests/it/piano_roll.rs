@@ -107,6 +107,30 @@ fn undo(h: &mut Harness<'_, App>) {
 }
 
 // ------------------------------------------------------------------------------------------------
+// Legato
+
+#[test]
+fn legato_extends_only_selected_notes_and_undo_restores_the_phrase() {
+    for lang in [Lang::De, Lang::En] {
+        let (app, clip) = lead_a();
+        let mut app = app.with_lang(lang);
+        let mut expected = notes_of(&app, clip);
+        let original = expected.clone();
+        let last = expected.len() - 1;
+        select(&mut app, vec![expected[last].id, expected[0].id]);
+        app.ui_mut().piano_roll.grid = Grid::EighthTriplet;
+        expected[0].length = expected[last].start - expected[0].start + Tick(10);
+        let mut h = harness(app);
+        let pos = dock_node(&h, Role::Button, lang.piano_roll_legato())
+            .rect()
+            .center();
+        click_with(&mut h, pos, Modifiers::NONE);
+        assert_eq!(notes_of(h.state(), clip), expected);
+        undo(&mut h);
+        assert_eq!(notes_of(h.state(), clip), original);
+    }
+}
+
 // ix.note
 
 /// "Stift: Klick / Ziehen — Note setzen, Länge = Raster / Länge aufziehen."

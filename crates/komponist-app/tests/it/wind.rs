@@ -50,11 +50,13 @@ fn wind_controls_and_demo_phrases() {
     assert!(bend.linear);
     assert!(bend.points.iter().any(|&(_, value)| value != 8192));
     assert_eq!(bend.points.last().map(|&(_, value)| value), Some(8192));
-    assert!(
-        notes
-            .windows(2)
-            .any(|p| p[0].start + p[0].length > p[1].start)
-    );
+    for pair in notes[..3].windows(2) {
+        assert_eq!(
+            pair[0].start + pair[0].length - pair[1].start,
+            komponist_model::Tick(8)
+        );
+    }
+    assert!(notes[2].start + notes[2].length < notes[3].start);
     let brass = demo
         .tracks
         .iter()

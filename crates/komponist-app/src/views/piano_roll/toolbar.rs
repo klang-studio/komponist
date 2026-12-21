@@ -60,6 +60,7 @@ impl Values {
 pub struct SelectionValues {
     pitch: Values,
     length: Values,
+    has_successor: bool,
     velocity: Values,
 }
 
@@ -69,11 +70,13 @@ impl SelectionValues {
         let mut values = Self {
             pitch: Values::new(first.pitch.into()),
             length: Values::new(first.length.0),
+            has_successor: false,
             velocity: Values::new(first.velocity.into()),
         };
         let mut sum = i64::from(first.velocity);
         let mut count = 1;
         for note in notes {
+            values.has_successor |= note.start != first.start;
             values.pitch.include(note.pitch.into());
             values.length.include(note.length.0);
             values.velocity.include(note.velocity.into());
@@ -218,6 +221,20 @@ pub fn show(
     }
 
     if let Some(values) = &info.values {
+        if values.has_successor && !info.live {
+            let tip = Tip::new(t.piano_roll_legato()).detail(t.piano_roll_legato_hint());
+            if row
+                .add(
+                    Button::new(t.piano_roll_legato())
+                        .compact()
+                        .small()
+                        .tip(tip),
+                )
+                .clicked()
+            {
+                ctx.send(Action::Edit(EditAction::LegatoSelection));
+            }
+        }
         fields(&mut row, ctx, info, values, drag);
     } else if drag.take().is_some() {
         // The selection went away during a field drag (Esc, undo): close its undo step.
