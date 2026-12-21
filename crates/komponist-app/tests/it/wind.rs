@@ -12,7 +12,7 @@ use crate::common::{shipped_plugin, wait_for_layout};
 use egui::accesskit::Role;
 use egui_kittest::kittest::NodeT as _;
 use egui_kittest::kittest::Queryable as _;
-use komponist_app::actions::{DropTarget, SelectMode, SelectionChange};
+use komponist_app::actions::{DropTarget, SelectMode, SelectionChange, TransportAction};
 use komponist_app::ui_state::DockTab;
 use komponist_app::{Action, App, PluginAction, UiAction};
 use komponist_i18n::Lang;
@@ -212,8 +212,15 @@ fn the_two_pages_and_part_menus() {
         for side in [0, 1] {
             page(&mut h, device, side);
             let key = 60 + side as u8;
-            h.state_mut()
-                .dispatch(Action::Plugin(PluginAction::AuditionNote { device, key }));
+            // Hold the note until the monitor has observed it, even on a busy CI runner.
+            let note = |velocity| {
+                Action::Transport(TransportAction::LiveNote {
+                    track: Some(track),
+                    key,
+                    velocity,
+                })
+            };
+            h.state_mut().dispatch(note(100));
             crate::common::ui::run_until_ui(&mut h, "the sounding note", |h| {
                 let tap = h
                     .state()
@@ -234,6 +241,7 @@ fn the_two_pages_and_part_menus() {
                     .save(std::path::PathBuf::from(dir).join(format!("active-{side}{suffix}.png")))
                     .unwrap();
             }
+            h.state_mut().dispatch(note(0));
         }
         // The shared tab keeps its index when the other tabs change.
         click(&mut h, Role::Tab, lang.wind_space());

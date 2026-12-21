@@ -1679,6 +1679,18 @@ forte-strings = Strings
 forte-soundboard = Soundboard
 
 ## Pipe
+pipe-manual = Manual
+pipe-pedal = Pedal
+pipe-tone = Tone
+pipe-on = On
+pipe-soft = Soft
+pipe-caption-principal = Principal
+pipe-caption-octave = Octave
+pipe-caption-mixture = Mixture
+pipe-caption-nazard = Nazard
+pipe-caption-tierce = Tierce
+pipe-caption-gamba = Gamba
+pipe-caption-trumpet = Trumpet
 pipe-model = Model
 pipe-volume = Volume
 pipe-expression = Expression

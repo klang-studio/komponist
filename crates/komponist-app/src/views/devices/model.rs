@@ -595,6 +595,7 @@ pub(crate) fn card(
                         .pages
                         .iter()
                         .flat_map(|page| page.cells.iter().flat_map(|cell| cell.parameter_ids()))
+                        .chain(native.header_choice.iter().map(|choice| choice.param_id))
                         .chain(
                             native
                                 .parameter_alternates()
@@ -605,6 +606,19 @@ pub(crate) fn card(
                         use komponist_plugin_contract::device_canvas::Action as CanvasAction;
                         let mut valid = true;
                         list.visit_actions(|action| match action {
+                            CanvasAction::Dropdown { param_id, options } => {
+                                use komponist_plugin_contract::params::param_flags;
+                                valid &= infos.iter().any(|info| {
+                                    info.id == *param_id
+                                        && is_listed(info)
+                                        && info.flags & (param_flags::STEPPED | param_flags::ENUM)
+                                            == param_flags::STEPPED | param_flags::ENUM
+                                        && info.min == 0.
+                                        && info.max == f64::from(info.step_count)
+                                        && info.step_count as usize + 1 == options.len()
+                                });
+                                ids.insert(*param_id);
+                            }
                             CanvasAction::Toggle { param_id } => {
                                 valid &= infos
                                     .iter()

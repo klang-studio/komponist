@@ -338,7 +338,7 @@ fn a_late_touch_end_leaves_a_parameter_touched_since() {
 // ------------------------------------------------------------------------------------------------
 // The real card: a knob drag and a wheel burst (the cells' gesture wiring)
 
-fn wheel(h: &mut Harness<'_, App>, pos: Pos2, notches: &[f32]) {
+pub(super) fn wheel(h: &mut Harness<'_, App>, pos: Pos2, notches: &[f32]) {
     h.event(Event::PointerMoved(pos));
     h.step();
     for n in notches {

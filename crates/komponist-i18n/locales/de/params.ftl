@@ -1679,6 +1679,18 @@ forte-strings = Saiten
 forte-soundboard = Resonanzboden
 
 ## Pipe
+pipe-manual = Manual
+pipe-pedal = Pedal
+pipe-tone = Klang
+pipe-on = Ein
+pipe-soft = Leise
+pipe-caption-principal = Prinzipal
+pipe-caption-octave = Oktave
+pipe-caption-mixture = Mixtur
+pipe-caption-nazard = Nasat
+pipe-caption-tierce = Terz
+pipe-caption-gamba = Gambe
+pipe-caption-trumpet = Trompete
 pipe-model = Modell
 pipe-volume = Lautstärke
 pipe-expression = Ausdruck

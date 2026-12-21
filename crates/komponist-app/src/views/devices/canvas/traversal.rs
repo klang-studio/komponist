@@ -63,6 +63,7 @@ pub(super) struct Target<'a> {
 }
 
 pub(super) struct Scene<'a> {
+    pub(super) percent: &'static str,
     pub(super) painter: Painter,
     pub(super) palette: &'a TrackPalette,
     pub(super) channels: &'a BTreeMap<String, Channel>,

@@ -242,7 +242,8 @@ fn draw_frame(
     rect: Rect,
     content: Rect,
 ) {
-    let lang = komponist_ui::lang(ui.ctx()).code();
+    let language = komponist_ui::lang(ui.ctx());
+    let lang = language.code();
     let map = Affine::fit(content, canvas.view_box);
     let channels = state::channels(ui, card, canvas, id);
     let pointer = id.with("pointer");
@@ -256,6 +257,7 @@ fn draw_frame(
         editing: super::cells::editing(ui.ctx(), card),
     };
     let mut scene = Scene {
+        percent: language.value_percent(),
         painter: ui.painter().with_clip_rect(rect),
         palette,
         channels: &channels,
@@ -294,6 +296,44 @@ fn draw_frame(
     let painter = scene.painter.clone();
     for shape in &frame.shapes {
         scene.paint(&painter, shape, place, 1.0);
+    }
+    // Host widgets go above the device drawing. Keep popups outside the canvas clip.
+    for target in &targets {
+        let TargetAction::Dropdown { param_id, options } = target.action else {
+            continue;
+        };
+        let Some(param) = card.params.iter().find(|p| p.wire == *param_id) else {
+            continue;
+        };
+        let bounds = Rect::from_points(&target.outline);
+        if !bounds.intersect(target.clip).is_positive() {
+            continue;
+        }
+        let Some(name) = (scene.label)(target.label) else {
+            continue;
+        };
+        use komponist_ui::widgets::dropdown::{Dropdown, Item};
+        let Some(items) = options
+            .iter()
+            .map(|key| (scene.label)(key).map(Item::new))
+            .collect::<Option<Vec<_>>>()
+        else {
+            continue;
+        };
+        let mut selected = card.wire_value(param, param.value).round() as usize;
+        if selected >= items.len() {
+            continue;
+        }
+        let dropdown = Dropdown::new(name, &mut selected, &items)
+            .id(id.with(("target", target.id)))
+            .width(bounds.width());
+        let mut field = ui.new_child(egui::UiBuilder::new().max_rect(bounds));
+        field.shrink_clip_rect(target.clip);
+        let response = field.put(bounds, dropdown);
+        let change = response
+            .changed()
+            .then(|| card.value_at_wire(param, selected as f64));
+        super::cells::choice_touch(ui, out, card, param, &response, change);
     }
     if scene.moving.get() || channels.values().any(|channel| channel.changed) {
         ui.ctx().request_repaint();

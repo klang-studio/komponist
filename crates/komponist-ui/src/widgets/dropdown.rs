@@ -802,6 +802,9 @@ impl Dropdown<'_> {
                     for _ in 0..steps.abs() {
                         v = super::step_enabled(&flags, v, dir).or(v);
                     }
+                    if v != Some(*self.selected) {
+                        super::number_field::mark_wheel_turn(&response);
+                    }
                     choose = v;
                 }
             }

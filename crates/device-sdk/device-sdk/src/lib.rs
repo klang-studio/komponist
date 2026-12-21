@@ -31,10 +31,11 @@ use komponist_model::params::layout::{ListKind, PageLimit, validate_with_page_li
 use komponist_model::params::{ParamContext, resolve};
 use komponist_plugin_contract::native_layout::{
     CAP_CELL_SELECTIONS, CAP_CONDITIONAL_CONTROLS, CAP_DEVICE_CANVAS, CAP_DEVICE_DATA,
-    CAP_EQ_BAND_CONTROLS, CAP_FM_TOPOLOGY, CAP_OPTION_VARIANTS, CAP_PAD_BANK, CAP_PANEL_SELECTIONS,
-    CAP_PARAM_GRIDS, CAP_PARAM_GROUPS, CAP_PARAM_LISTS, CAP_PARAMETER_DISPLAY, CAP_SLIDER_LISTS,
-    CAP_SLIDER_TAB_SETS, CAP_SOURCE_FRACTION_TRIM, CAP_VALUE_TABLES, GraphKind, MAX_AUTHOR_IDS,
-    MAX_BYTES, NativeLayout, localized_label, valid_author_id,
+    CAP_EQ_BAND_CONTROLS, CAP_FM_TOPOLOGY, CAP_HEADER_CHOICE, CAP_OPTION_VARIANTS, CAP_PAD_BANK,
+    CAP_PANEL_SELECTIONS, CAP_PARAM_GRIDS, CAP_PARAM_GROUPS, CAP_PARAM_LISTS,
+    CAP_PARAMETER_DISPLAY, CAP_SLIDER_LISTS, CAP_SLIDER_TAB_SETS, CAP_SOURCE_FRACTION_TRIM,
+    CAP_VALUE_TABLES, GraphKind, MAX_AUTHOR_IDS, MAX_BYTES, NativeLayout, localized_label,
+    valid_author_id,
 };
 use komponist_plugin_contract::params::{ParamInfo, param_flags};
 use nice_plug::prelude::ClapPlugin;
@@ -99,6 +100,10 @@ pub struct PageLabels {
 /// A device core grid and its localized presentation. Cell parameters use nice-plug author IDs.
 #[derive(Default)]
 pub struct Panel {
+    /// Optional persistent enum in the card header and its display order.
+    pub header_choice: Option<(ParamId, Vec<usize>)>,
+    /// Slider selectors whose options are already available on a canvas.
+    pub canvas_selectors: BTreeSet<ParamId>,
     /// Fallback locale for page and parameter labels.
     pub default_locale: String,
     /// Declared locales, including the configured default.
@@ -654,6 +659,9 @@ pub unsafe fn compile<P: ClapPlugin>(
                     cell_selections = true;
                 }
                 if let Some(tabs) = &list.tabs {
+                    if panel.canvas_selectors.contains(&ParamId::new(tabs.key)) {
+                        wire_cell["slider_list"]["canvas_navigation"] = json!(true);
+                    }
                     let mut selector =
                         json!({"key": tabs.key, "labels": tabs.labels, "options": tabs.options});
                     if let Some((driver, variants)) =
@@ -1174,6 +1182,19 @@ pub unsafe fn compile<P: ClapPlugin>(
     if param_groups.is_empty() && !group_presets.is_empty() {
         return Err(error("group presets need parameter groups"));
     }
+    let header = if let Some((id, order)) = &panel.header_choice {
+        let options = panel
+            .choice_labels
+            .get(id)
+            .ok_or_else(|| error("missing header choices"))?;
+        let labels = panel
+            .parameter_labels
+            .get(id)
+            .ok_or_else(|| error("missing header label"))?;
+        Some(json!({"param_id":resolve_id(id)?, "order":order, "labels":labels,"options":options}))
+    } else {
+        None
+    };
     let parameter_display = panel
         .parameter_display
         .iter()
@@ -1197,6 +1218,10 @@ pub unsafe fn compile<P: ClapPlugin>(
         "pages": pages,
     });
     let mut capabilities = Vec::new();
+    if let Some(header) = header {
+        document["header_choice"] = header;
+        capabilities.push(CAP_HEADER_CHOICE);
+    }
     if !panel.device_data.arrays.is_empty() {
         document["device_data"] = json!(panel.device_data.arrays);
     }

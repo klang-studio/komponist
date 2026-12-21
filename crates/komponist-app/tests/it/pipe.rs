@@ -9,6 +9,7 @@ use komponist_app::{Action, App, EditAction, PluginAction, UiAction};
 use komponist_i18n::Lang;
 use komponist_model::{DeviceId, Project};
 
+use super::bundled_synth_ui::capture_document_state;
 use crate::common::ui::{click_at, drag, harness, right_click, run_until_ui};
 use crate::common::{
     assert_authored_plain, author_base, set_authored_param, shipped_plugin, wait_for_layout,
@@ -92,7 +93,7 @@ fn stops_and_drawbar_gestures_are_accessible_and_undoable_in_both_languages() {
 }
 
 #[test]
-fn the_works_tabs_follow_the_model_and_gospel_part_undoes_in_one_step() {
+fn the_works_components_follow_the_model_and_gospel_part_undoes_in_one_step() {
     for lang in Lang::ALL {
         let Some((mut h, device)) = with_pipe(lang) else {
             return;
@@ -129,6 +130,10 @@ fn the_works_tabs_follow_the_model_and_gospel_part_undoes_in_one_step() {
 
         page(&mut h, device, 1);
         click_control(&mut h, Role::RadioButton, lang.pipe_pipes());
+        assert!(
+            h.query_by_role_and_label(Role::Tab, lang.pipe_wind())
+                .is_none()
+        );
         let wind = h
             .get_all_by_role_and_label(Role::RadioButton, lang.pipe_wind())
             .next()
@@ -169,6 +174,61 @@ fn the_harmonium_canvas_activates_the_build_and_hides_bass_registration() {
             h.query_by_role_and_label(Role::Slider, lang.pipe_bass_level())
                 .is_none()
         );
+    }
+}
+
+#[test]
+fn the_console_keeps_its_header_and_edits_percussion_vibrato_and_tone() {
+    for lang in Lang::ALL {
+        let Some((mut h, device)) = with_pipe(lang) else {
+            return;
+        };
+        let model = lang.pipe_tonewheel();
+        click_control(&mut h, Role::RadioButton, model);
+        let header = h.get_by_role_and_label(Role::RadioButton, model).rect();
+        click_control(&mut h, Role::RadioButton, lang.pipe_second());
+        assert_authored_plain(h.state(), device, "perc_harmonic", 0.);
+        capture_document_state(h.state_mut(), device, "the initial registration");
+        click_control(&mut h, Role::ComboBox, lang.pipe_scanner());
+        click_control(&mut h, Role::ListBoxOption, lang.pipe_scanner_c2());
+        assert_authored_plain(h.state(), device, "scanner", 5.);
+        capture_document_state(h.state_mut(), device, "the selected vibrato");
+        h.state_mut().dispatch(Action::Edit(EditAction::Undo));
+        h.run_steps(6);
+        run_until_ui(&mut h, "the restored registration after undo", |h| {
+            author_base(h.state(), device, "scanner") == 0.
+                && author_base(h.state(), device, "perc_harmonic") == 0.
+        });
+        let scanner = h
+            .get_by_role_and_label(Role::ComboBox, lang.pipe_scanner())
+            .rect();
+        super::param_undo::wheel(&mut h, scanner.center(), &[-1., -1., -1.]);
+        h.run_steps(60);
+        assert_authored_plain(h.state(), device, "scanner", 3.);
+        capture_document_state(h.state_mut(), device, "the wheel burst");
+        h.state_mut().dispatch(Action::Edit(EditAction::Undo));
+        run_until_ui(&mut h, "one undo restores the entire wheel burst", |h| {
+            author_base(h.state(), device, "scanner") == 0.
+        });
+        click_control(&mut h, Role::RadioButton, lang.pipe_third());
+        assert_authored_plain(h.state(), device, "perc_harmonic", 1.);
+        page(&mut h, device, 1);
+        assert_eq!(
+            h.get_by_role_and_label(Role::RadioButton, model).rect(),
+            header
+        );
+        click_control(&mut h, Role::RadioButton, lang.pipe_rotor_speed());
+        h.get_by_role_and_label(Role::Slider, lang.pipe_rotor_acceleration());
+        click_control(&mut h, Role::RadioButton, lang.pipe_transistor());
+        page(&mut h, device, 0);
+        let center = h
+            .get_by_role_and_label(Role::Slider, lang.pipe_brightness())
+            .rect()
+            .center();
+        let initial = author_base(h.state(), device, "brightness");
+        drag(&mut h, center, center + Vec2::new(30., 0.));
+        h.run_steps(5);
+        assert!(author_base(h.state(), device, "brightness") > initial);
     }
 }
 

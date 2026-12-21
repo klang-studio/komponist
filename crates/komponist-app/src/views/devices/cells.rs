@@ -531,6 +531,31 @@ pub(super) fn set(out: &mut Vec<Action>, card: &Card, p: &Param, plain: f64) {
     }
 }
 
+/// A discrete header or canvas choice must finish its snapshot before the next click
+/// or an immediate undo. Keep the usual wheel burst and macro handling in `touch`.
+pub(super) fn choice_touch(
+    ui: &Ui,
+    out: &mut Vec<Action>,
+    card: &Card,
+    p: &Param,
+    r: &egui::Response,
+    change: Option<f64>,
+) {
+    let discrete = change.is_some()
+        && !komponist_ui::widgets::number_field::wheel_turned(r)
+        && card
+            .macros
+            .get(&p.info.id)
+            .is_none_or(|control| control.driver.is_none() && !card.macro_mapping);
+    if discrete {
+        out.push(begin_param(card, p.wire));
+    }
+    touch(ui, out, card, p, r, None, false, change);
+    if discrete {
+        out.push(Action::Edit(EditAction::EndGesture));
+    }
+}
+
 /// A parameter's control was touched: the inspector and the status line follow (`TouchParam`).
 /// `r` is the control's response; `entry` is the text its entry opens with (`None`: a choice, a
 /// switch: no "Wert eingeben"); `double_click_resets` is true for knobs and faders (the menu's

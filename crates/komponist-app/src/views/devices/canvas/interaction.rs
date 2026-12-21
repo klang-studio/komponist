@@ -9,7 +9,7 @@ use super::traversal::{Scene, Target};
 use crate::actions::{Action, EditAction, GestureToken, PluginAction};
 use crate::views::devices::cells;
 use crate::views::devices::model::{Card, Param};
-use crate::views::gesture::{self, gesture_actions};
+use crate::views::gesture;
 
 /// How far one arrow key moves a focused target's continuous parameter, in normalized units; a
 /// stepped one moves one step ([`key_step`]).
@@ -88,7 +88,10 @@ pub(super) fn interact(
         .filter(|drag| drag.canvas == id)
         .map(|drag| drag.target);
     for (index, target) in targets.iter().enumerate() {
-        if matches!(target.action, TargetAction::PartMenu) {
+        if matches!(
+            target.action,
+            TargetAction::PartMenu | TargetAction::Dropdown { .. }
+        ) {
             continue;
         }
         // A target clipped out of sight takes no input and does not reach screen readers.
@@ -152,8 +155,10 @@ pub(super) fn interact(
                     cells::set_native_selection(ui.ctx(), card, selector, usize::from(*option));
                 }
             }
-            TargetAction::Describe { .. } | TargetAction::PartMenu => {
-                unreachable!("the host widget handles the part menu")
+            TargetAction::Describe { .. }
+            | TargetAction::PartMenu
+            | TargetAction::Dropdown { .. } => {
+                unreachable!("handled by a host widget")
             }
             TargetAction::SelectPad { pad, selection } => {
                 let Some(bank) = card.pad_bank() else {
@@ -180,14 +185,7 @@ pub(super) fn interact(
                 response
                     .widget_info(|| WidgetInfo::selected(Role::RadioButton, true, selected, name));
                 if activated() && !selected {
-                    gesture_actions(
-                        &response,
-                        true,
-                        || cells::begin_param(card, p.wire),
-                        out,
-                        // The target names a CLAP value; the card edits in its displayed range.
-                        |out| cells::set(out, card, p, card.value_at_wire(p, *value)),
-                    );
+                    activate(ui, out, card, p, response.id, *value);
                     out.push(cells::touch_action(card, p, false, None));
                 }
             }
@@ -201,16 +199,7 @@ pub(super) fn interact(
                 let checked = card.wire_value(p, p.value) == 1.0;
                 response.widget_info(|| WidgetInfo::selected(Role::CheckBox, true, checked, name));
                 if activated() {
-                    // End this activation's gesture immediately so bridged device snapshots
-                    // cannot coalesce two toggles into one undo step.
-                    let token = gesture::hold(ui.ctx(), response.id, out);
-                    out.push(cells::begin_param(card, p.wire));
-                    out.push(Action::Edit(EditAction::TagGesture(token)));
-                    let value = if checked { 0.0 } else { 1.0 };
-                    cells::set(out, card, p, card.value_at_wire(p, value));
-                    if gesture::release(ui.ctx(), response.id) {
-                        out.push(Action::Edit(EditAction::EndTaggedGesture(token)));
-                    }
+                    activate(ui, out, card, p, response.id, if checked { 0. } else { 1. });
                     out.push(cells::touch_action(card, p, false, None));
                 }
             }
@@ -264,6 +253,18 @@ pub(super) fn interact(
     }
     end_vanished_drag(ui, out, id, seen);
     (hovered, dragged)
+}
+
+/// A discrete canvas edit owns a complete gesture, even if its value is
+/// delivered before the snapshot of the preceding edit.
+fn activate(ui: &Ui, out: &mut Vec<Action>, card: &Card, p: &Param, id: Id, wire: f64) {
+    let token = gesture::hold(ui.ctx(), id, out);
+    out.push(cells::begin_param(card, p.wire));
+    out.push(Action::Edit(EditAction::TagGesture(token)));
+    cells::set(out, card, p, card.value_at_wire(p, wire));
+    if gesture::release(ui.ctx(), id) {
+        out.push(Action::Edit(EditAction::EndTaggedGesture(token)));
+    }
 }
 
 /// The topmost target (the last drawn) whose outline holds the pointer, if any does.

@@ -133,8 +133,15 @@ impl Scene<'_> {
                 style,
                 paint,
             } => {
+                // The device supplies the digits, the panel locale supplies percent spacing.
+                let localized;
                 let text = match text {
                     Text::Label(key) => (self.label)(key),
+                    Text::Value(value) if value.ends_with('%') => {
+                        localized =
+                            format!("{}{}", value[..value.len() - 1].trim_end(), self.percent);
+                        Some(localized.as_str())
+                    }
                     Text::Value(value) => Some(value.as_str()),
                 };
                 if let Some(text) = text {

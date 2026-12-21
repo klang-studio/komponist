@@ -393,6 +393,9 @@ pub(super) fn head_width(ui: &Ui, card: &Card) -> f32 {
     if let Some(pages) = card.has_page_switch().then(|| page_switch_width(ui, card)) {
         width += gap + pages;
     }
+    if let Some(choice) = header_choice(ui, card) {
+        width += gap + choice.width();
+    }
     width
 }
 
@@ -540,7 +543,12 @@ fn head_controls(
         .map_or(0.0, |(_, galley)| galley.size().x + metrics::HEAD_GAP);
     // `rest` ends one gap before the buttons; the page switch and the tag bring their own gap.
     // The name keeps its minimum room, which `head_width` widened the frame for.
-    let room = (rest.right() - x - pages_room - tag_room).max(name_min_width(cu, card));
+    let choice = header_choice(cu, card);
+    let choice_room = choice
+        .as_ref()
+        .map_or(0.0, |c| c.width() + metrics::HEAD_GAP);
+    let room =
+        (rest.right() - x - pages_room - tag_room - choice_room).max(name_min_width(cu, card));
     let name = elided_galley(
         cu,
         &card.name,
@@ -570,6 +578,19 @@ fn head_controls(
         );
         page_switch(cu, ctx, card, palette, switch);
         left = switch.right() + metrics::HEAD_GAP;
+    }
+    if let Some(choice) = choice {
+        choice.draw(
+            cu,
+            ctx,
+            card,
+            palette,
+            Rect::from_min_max(
+                pos2(left, head.top()),
+                pos2(rest.right() - tag_room, head.bottom()),
+            ),
+        );
+        left = rest.right() - tag_room;
     }
     if let Some((label, galley)) = tag {
         format_tag(cu, card, head, left, label, galley);
@@ -779,6 +800,110 @@ fn with_preset_entries<A: Clone, R>(
         .collect();
     entries.extend(entries_for(None));
     show(&entries)
+}
+
+/// A device can keep one enum available across pages, beside the page switch.
+struct HeaderChoice<'a> {
+    param: &'a model::Param,
+    name: &'a str,
+    entries: Vec<(usize, &'a str, Arc<Galley>)>,
+}
+
+fn header_choice<'a>(ui: &Ui, card: &'a Card) -> Option<HeaderChoice<'a>> {
+    let layout = card.native_layout.as_ref()?;
+    let spec = layout.header_choice.as_ref()?;
+    let param = card.params.iter().find(|p| p.wire == spec.param_id)?;
+    let lang = komponist_ui::lang(ui.ctx()).code();
+    let name = layout.label(&spec.labels, lang)?;
+    let entries = spec
+        .order
+        .iter()
+        .map(|&index| {
+            let text = layout.label(&spec.options[index], lang).unwrap_or_default();
+            (index, text, w::styled_galley(ui, text, &typography::SMALL))
+        })
+        .collect();
+    Some(HeaderChoice {
+        param,
+        name,
+        entries,
+    })
+}
+
+impl HeaderChoice<'_> {
+    fn width(&self) -> f32 {
+        2.0 * metrics::PAGES_PAD
+            + self
+                .entries
+                .iter()
+                .map(|(_, _, g)| {
+                    g.size().x.ceil() + 2.0 * komponist_tokens::widget::pages::SEG_PADDING_X
+                })
+                .sum::<f32>()
+            + metrics::PAGES_GAP * self.entries.len().saturating_sub(1) as f32
+    }
+    fn draw(
+        self,
+        ui: &mut Ui,
+        ctx: &mut ViewCtx<'_>,
+        card: &Card,
+        palette: &TrackPalette,
+        room: Rect,
+    ) {
+        let rect = Rect::from_center_size(
+            room.center(),
+            vec2(self.width(), device::frame::PAGES_SEGMENT_H),
+        );
+        let group = ui.new_child(
+            UiBuilder::new()
+                .max_rect(rect)
+                .id_salt(("header_choice", card.device))
+                .accessibility_role(Role::RadioGroup)
+                .accessibility_label(self.name),
+        );
+        group_bounds(&group, rect);
+        px::fill(
+            group.painter(),
+            rect,
+            metrics::HEAD_RADIUS,
+            color32(color::SURFACE_1),
+        );
+        let mut left = rect.left() + metrics::PAGES_PAD;
+        for (index, name, g) in self.entries {
+            let width = g.size().x.ceil() + 2.0 * komponist_tokens::widget::pages::SEG_PADDING_X;
+            let seg = Rect::from_min_size(
+                pos2(left, rect.top() + metrics::PAGES_PAD),
+                vec2(width, komponist_tokens::widget::pages::SEG_H),
+            );
+            let on = card.wire_value(self.param, self.param.value).round() as usize == index;
+            let r = group.interact(seg, group.scope_id().with(index), Sense::click());
+            r.widget_info(|| WidgetInfo::selected(Role::RadioButton, true, on, name));
+            if on || r.hovered() {
+                px::fill(
+                    group.painter(),
+                    seg,
+                    metrics::PAGE_SEGMENT_RADIUS,
+                    color32(if on {
+                        color::SURFACE_4
+                    } else {
+                        color::SURFACE_3
+                    }),
+                );
+            }
+            if focus::ring_visible(&r) {
+                focus::paint_ring(group.painter(), seg, metrics::PAGE_SEGMENT_RADIUS);
+            }
+            let pos = w::text_pos_centered(seg, &g, group.pixels_per_point());
+            group.painter().galley(
+                pos,
+                g,
+                color32(if on { palette.base } else { color::TEXT_2 }),
+            );
+            let change = (r.clicked() && !on).then(|| card.value_at_wire(self.param, index as f64));
+            super::cells::choice_touch(&group, ctx.actions, card, self.param, &r, change);
+            left = seg.right() + metrics::PAGES_GAP;
+        }
+    }
 }
 
 /// The page switch (`h 20`, padding 1, `surface.1`, segments `h 18`, `padding:0 7px`, the page

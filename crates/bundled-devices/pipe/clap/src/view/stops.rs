@@ -6,15 +6,15 @@ use komponist_device_sdk::display::{
 };
 use komponist_i18n::Lang;
 
-use super::{CORNER, Text, label, plain, target, wire};
+use super::{CORNER, Text, heading, label, plain, target, wire};
 
-// Individual control positions and shapes follow the four approved Stops mockups.
-const PIPE_RADIUS: f32 = 16.0;
-const PIPE_INNER: f32 = 10.0;
-const PIPE_LABEL_OFFSET: f32 = 26.0;
-const FOOTAGE_OFFSET: f32 = 11.0;
-const PIPE_ROWS: [f32; 2] = [58.0, 142.0];
-const PIPE_X: [f32; 7] = [51.0, 132.0, 213.0, 294.0, 375.0, 456.0, 537.0];
+// Stops geometry in the 596 × 200 view box of the Precision console proposal.
+const DRAWBAR_TRAVEL: f32 = 104.0;
+const DRAWBAR_TOP: f32 = 57.0;
+const DRAWBAR_PITCH: f32 = 34.0;
+const REED_PITCH: f32 = 64.0;
+const SWITCH_HEIGHT: f32 = 29.0;
+const RAIL: f32 = 146.0;
 const PIPE_IDS: [[&str; 7]; 2] = [
     [
         "stop_principal_8",
@@ -49,40 +49,52 @@ const DRAWBAR_IDS: [&str; 11] = [
     "pedal_16",
     "pedal_8",
 ];
-const DRAWBAR_TOP: f32 = 53.0;
-const DRAWBAR_TRAVEL: f32 = 112.0;
-const DRAWBAR_WIDTH: f32 = 12.0;
-const DRAWBAR_HANDLE: f32 = 10.0;
-const DRAWBAR_START: f32 = 19.0;
-const DRAWBAR_SPACING: f32 = 30.0;
-const SWITCH_SIZE: [f32; 2] = [49.0, 29.0];
-const TAB_SIZE: [f32; 2] = [44.0, 61.0];
 const TRANSISTOR_TABS: [&str; 7] = [
     "tab_16", "tab_8", "tab_4", "tab_2", "reed", "bass_16", "bass_8",
 ];
 
-const PIPE_CAPTIONS: [[(&str, &str); 7]; 2] = [
-    [
-        ("", ""),
-        ("", ""),
-        ("caption-fifteenth", "2′"),
-        ("", ""),
-        ("caption-stopped", "8′"),
-        ("caption-chimney", "4′"),
-        ("", ""),
-    ],
-    [
-        ("", ""),
-        ("", ""),
-        ("", ""),
-        ("caption-cromorne", "8′"),
-        ("caption-subbass", "16′"),
-        ("caption-octave-bass", "8′"),
-        ("caption-trombone", "16′"),
-    ],
+const PIPE_CAPTIONS: [(&str, &str); 14] = [
+    ("principal", "8′"),
+    ("octave", "4′"),
+    ("fifteenth", "2′"),
+    ("mixture", "IV"),
+    ("stopped", "8′"),
+    ("chimney", "4′"),
+    ("nazard", "2⅔′"),
+    ("tierce", "1⅗′"),
+    ("gamba", "8′"),
+    ("trumpet", "8′"),
+    ("cromorne", "8′"),
+    ("subbass", "16′"),
+    ("octave-bass", "8′"),
+    ("trombone", "16′"),
 ];
 
 pub(super) const OPTION_LABELS: &[(&str, Text)] = &[
+    ("manual", Lang::pipe_manual),
+    ("pedal", Lang::pipe_pedal),
+    ("tone", Lang::pipe_tone),
+    ("on", Lang::pipe_on),
+    ("off", Lang::pipe_off),
+    ("soft", Lang::pipe_soft),
+    ("fast", Lang::pipe_fast),
+    ("second", Lang::pipe_second),
+    ("acc-reeds", Lang::pipe_acc_reeds),
+    ("acc-build", Lang::pipe_acc_build),
+    ("acc-bass-register", Lang::pipe_acc_bass_register),
+    ("scanner-v1", Lang::pipe_scanner_v1),
+    ("scanner-v2", Lang::pipe_scanner_v2),
+    ("scanner-v3", Lang::pipe_scanner_v3),
+    ("scanner-c1", Lang::pipe_scanner_c1),
+    ("scanner-c2", Lang::pipe_scanner_c2),
+    ("scanner-c3", Lang::pipe_scanner_c3),
+    ("caption-principal", Lang::pipe_caption_principal),
+    ("caption-octave", Lang::pipe_caption_octave),
+    ("caption-mixture", Lang::pipe_caption_mixture),
+    ("caption-nazard", Lang::pipe_caption_nazard),
+    ("caption-tierce", Lang::pipe_caption_tierce),
+    ("caption-gamba", Lang::pipe_caption_gamba),
+    ("caption-trumpet", Lang::pipe_caption_trumpet),
     ("bassoon", Lang::pipe_acc_bassoon),
     ("clarinet", Lang::pipe_acc_clarinet),
     ("piccolo", Lang::pipe_acc_piccolo),
@@ -137,10 +149,6 @@ pub(super) fn parameter_labels(id: &str) -> bool {
         .contains(&id)
 }
 
-fn outline(on: bool) -> Style {
-    Style::stroke(Paint::role(if on { INK } else { "line.2" }), 1.0)
-}
-
 pub(super) fn draw(p: &mut Painter, params: &Parameters, model: usize) {
     match model {
         0 => tonewheel(p, params),
@@ -150,251 +158,434 @@ pub(super) fn draw(p: &mut Painter, params: &Parameters, model: usize) {
     }
 }
 
-fn pipes(p: &mut Painter, params: &Parameters) {
-    for (row, ids) in PIPE_IDS.into_iter().enumerate() {
-        for ((x, id), (caption, footage)) in PIPE_X.into_iter().zip(ids).zip(PIPE_CAPTIONS[row]) {
-            let y = PIPE_ROWS[row];
-            let on = plain(params, id) != 0.0;
-            p.circle([x, y], PIPE_RADIUS, outline(on));
-            p.circle([x, y], PIPE_INNER, outline(on));
-            label(
-                p,
-                [x, y + PIPE_LABEL_OFFSET],
-                if caption.is_empty() { id } else { caption },
-                on,
-            );
-            if !footage.is_empty() {
-                p.value(
-                    [x, y + PIPE_LABEL_OFFSET + FOOTAGE_OFFSET],
-                    footage,
-                    Alignment::Center,
-                    TextStyle::Small,
-                    Paint::role(if on { INK } else { "text.2" }),
-                );
-            }
-            target(
-                p,
-                id,
-                [x - PIPE_RADIUS, y - PIPE_RADIUS],
-                [x + PIPE_RADIUS, y + PIPE_RADIUS],
-                Action::Toggle {
-                    param_id: wire(params, id),
-                },
-            );
-        }
+fn divider(p: &mut Painter, x: f32) {
+    p.line([x, 10.], [x, 190.], Paint::role("line.2"), 1.);
+}
+
+fn tile(p: &mut Painter, min: [f32; 2], max: [f32; 2], on: bool) {
+    let fill = Paint::role("surface.3").mix(if on { 0.22 } else { 0. });
+    p.rectangle(
+        min,
+        max,
+        CORNER,
+        Style {
+            fill: Some(fill),
+            ..Style::stroke(Paint::role(if on { INK } else { "line.2" }), 1.)
+        },
+    );
+}
+
+fn lamp(p: &mut Painter, center: [f32; 2], on: bool) {
+    p.circle(
+        center,
+        3.5,
+        if on {
+            Style::fill(Paint::role(INK))
+        } else {
+            Style::stroke(Paint::role("text.3"), 1.)
+        },
+    );
+}
+
+fn toggle(params: &Parameters, id: &str) -> Action {
+    Action::Toggle {
+        param_id: wire(params, id),
+    }
+}
+fn set(params: &Parameters, id: &str, index: usize) -> Action {
+    Action::Set {
+        param_id: wire(params, id),
+        value: index as f64,
     }
 }
 
-fn tonewheel(p: &mut Painter, params: &Parameters) {
-    for (column, id) in DRAWBAR_IDS.into_iter().enumerate() {
-        let x = DRAWBAR_START + column as f32 * DRAWBAR_SPACING;
-        let y = DRAWBAR_TOP + plain(params, id) as f32 * DRAWBAR_TRAVEL / 8.0;
-        let half = DRAWBAR_WIDTH * 0.5;
-        let min = [x - half, DRAWBAR_TOP - DRAWBAR_HANDLE];
-        let max = [x + half, DRAWBAR_TOP + DRAWBAR_TRAVEL + DRAWBAR_HANDLE];
-        p.rectangle(min, max, CORNER, outline(false));
-        p.rectangle(
-            [x - half, y - DRAWBAR_HANDLE],
-            [x + half, y + DRAWBAR_HANDLE],
-            CORNER,
-            Style::fill(Paint::role("text.2")),
+fn pipes(p: &mut Painter, params: &Parameters) {
+    heading(p, 12., 18., "manual");
+    heading(p, 443., 18., "pedal");
+    divider(p, 430.);
+    for (i, (id, (caption, feet))) in PIPE_IDS
+        .into_iter()
+        .flatten()
+        .zip(PIPE_CAPTIONS)
+        .enumerate()
+    {
+        let (x, y, w, h) = if i < 11 {
+            (
+                12. + (i % 3) as f32 * 137.,
+                34. + (i / 3) as f32 * 40.,
+                131.,
+                34.,
+            )
+        } else {
+            (443., 34. + (i - 11) as f32 * 54., 141., 48.)
+        };
+        let on = plain(params, id) != 0.;
+        let mid = y + h * 0.5;
+        let ink = Paint::role("text.1").mix(if on { 0.25 } else { 0. });
+        tile(p, [x, y], [x + w, y + h], on);
+        lamp(p, [x + 12., mid], on);
+        p.label(
+            [x + 23., mid],
+            format!("caption-{caption}"),
+            Alignment::Left,
+            TextStyle::Small,
+            ink.clone(),
         );
-        let caption = [x, DRAWBAR_TOP - DRAWBAR_HANDLE * 2.0];
-        if let Some(footage) = ["16′", "8′"]
-            .get(column.saturating_sub(9))
-            .filter(|_| column >= 9)
-        {
+        p.value(
+            [x + w - 9., mid],
+            feet,
+            Alignment::Right,
+            TextStyle::Small,
+            ink,
+        );
+        target(p, id, [x, y], [x + w, y + h], toggle(params, id));
+    }
+}
+
+fn button(
+    p: &mut Painter,
+    id: &str,
+    caption: &str,
+    at: [f32; 2],
+    width: f32,
+    on: bool,
+    action: Action,
+) {
+    let [x, y] = at;
+    let max = [x + width, y + SWITCH_HEIGHT];
+    tile(p, at, max, on);
+    let mid = y + SWITCH_HEIGHT * 0.5;
+    lamp(p, [x + 11., mid], on);
+    p.label(
+        [x + width * 0.5 + 5., mid],
+        caption,
+        Alignment::Center,
+        TextStyle::Small,
+        Paint::role("text.1").mix(if on { 0.25 } else { 0. }),
+    );
+    target(p, id, at, max, action);
+}
+
+fn tonewheel(p: &mut Painter, params: &Parameters) {
+    heading(p, 11., 18., "manual");
+    heading(p, 336., 18., "pedal");
+    heading(p, 427., 18., "percussion");
+    divider(p, 326.);
+    divider(p, 415.);
+    let mut registration = String::new();
+    for (column, id) in DRAWBAR_IDS.into_iter().enumerate() {
+        let x = if column < 9 {
+            27. + column as f32 * DRAWBAR_PITCH
+        } else {
+            353. + (column - 9) as f32 * DRAWBAR_PITCH
+        };
+        let step = plain(params, id) as u8;
+        if matches!(column, 3 | 6) {
+            registration.push(' ');
+        }
+        registration.push(char::from(b'0' + step));
+        if column == 8 || column == 10 {
             p.value(
-                caption,
-                *footage,
+                [if column == 8 { 315. } else { 404. }, 18.],
+                std::mem::take(&mut registration),
+                Alignment::Right,
+                TextStyle::Small,
+                Paint::role("text.1"),
+            );
+        }
+        let y = DRAWBAR_TOP + f32::from(step) * DRAWBAR_TRAVEL / 8.;
+        let on = step > 0;
+        if column < 9 {
+            label(p, [x, 39.], id, false);
+        } else {
+            p.value(
+                [x, 39.],
+                if column == 9 { "16′" } else { "8′" },
                 Alignment::Center,
                 TextStyle::Ui,
                 Paint::role("text.2"),
             );
-        } else {
-            label(p, caption, id, false);
         }
+        p.rectangle(
+            [x - 3., DRAWBAR_TOP - 3.],
+            [x + 3., DRAWBAR_TOP + DRAWBAR_TRAVEL + 3.],
+            CORNER,
+            Style {
+                fill: Some(Paint::role("surface.0")),
+                ..Style::stroke(Paint::role("line.2"), 1.)
+            },
+        );
+        if on {
+            p.rectangle(
+                [x - 3., DRAWBAR_TOP - 3.],
+                [x + 3., y],
+                CORNER,
+                Style::fill(Paint::role(INK)),
+            );
+        }
+        p.rectangle(
+            [x - 11., y - 7.],
+            [x + 11., y + 7.],
+            CORNER,
+            Style {
+                fill: Some(if on {
+                    Paint::role("text.1").mix(0.25)
+                } else {
+                    Paint::role("surface.5")
+                }),
+                ..Style::stroke(Paint::role(if on { INK } else { "text.3" }), 1.)
+            },
+        );
+        p.line(
+            [x - 6., y],
+            [x + 6., y],
+            Paint::role(if on { "surface.2" } else { "text.2" }),
+            2.,
+        );
+        p.value(
+            [x, 181.],
+            step.to_string(),
+            Alignment::Center,
+            TextStyle::Small,
+            Paint::role(if on { INK } else { "text.3" }),
+        );
         target(
             p,
             id,
-            min,
-            max,
+            [x - 15., 47.],
+            [x + 15., 171.],
             Action::Drag {
                 x: None,
                 y: Some(Axis {
                     param_id: wire(params, id),
-                    per_unit: 1.0 / DRAWBAR_TRAVEL,
+                    per_unit: 1. / DRAWBAR_TRAVEL,
                 }),
             },
         );
     }
-    for (column, id) in ["percussion", "perc_soft", "perc_fast"]
+    let enabled = plain(params, "percussion") != 0.;
+    button(
+        p,
+        "percussion",
+        if enabled { "on" } else { "off" },
+        [427., 32.],
+        156.,
+        enabled,
+        toggle(params, "percussion"),
+    );
+    for (i, (id, caption)) in [("perc_soft", "soft"), ("perc_fast", "fast")]
         .into_iter()
         .enumerate()
     {
-        toggle(
+        button(
             p,
-            params,
             id,
-            [366.0 + column as f32 * 70.0, 66.0],
-            SWITCH_SIZE,
+            caption,
+            [427. + 80. * i as f32, 67.],
+            76.,
+            plain(params, id) != 0.,
+            toggle(params, id),
         );
     }
-    option(
-        p,
-        params,
-        "third",
-        "perc_harmonic",
-        1,
-        [366.0, 113.0],
-        SWITCH_SIZE,
+    for (i, key) in ["second", "third"].into_iter().enumerate() {
+        button(
+            p,
+            key,
+            key,
+            [427. + 80. * i as f32, 102.],
+            76.,
+            plain(params, "perc_harmonic") == i as f64,
+            set(params, "perc_harmonic", i),
+        );
+    }
+    p.line([427., 143.], [583., 143.], Paint::role("line.2"), 1.);
+    let choices = [
+        "off",
+        "scanner-v1",
+        "scanner-v2",
+        "scanner-v3",
+        "scanner-c1",
+        "scanner-c2",
+        "scanner-c3",
+    ];
+    p.label(
+        [427., 168.],
+        "scanner",
+        Alignment::Left,
+        TextStyle::Ui,
+        Paint::role("text.1"),
     );
-    level(p, params, "scanner", [422.0, 113.0], [120.0, 31.0]);
+    target(
+        p,
+        "scanner",
+        [506., 154.],
+        [583., 182.],
+        Action::Dropdown {
+            param_id: wire(params, "scanner"),
+            options: choices.into_iter().map(str::to_owned).collect(),
+        },
+    );
+}
+
+fn horizontal(params: &Parameters, id: &str, travel: f32) -> Action {
+    Action::Drag {
+        x: Some(Axis {
+            param_id: wire(params, id),
+            per_unit: 1. / travel,
+        }),
+        y: None,
+    }
 }
 
 fn transistor(p: &mut Painter, params: &Parameters) {
-    for (column, id) in TRANSISTOR_TABS.into_iter().enumerate() {
-        toggle(p, params, id, [13.0 + column as f32 * 50.0, 70.0], TAB_SIZE);
-    }
-    for (index, id) in ["brightness", "vibrato_depth"].into_iter().enumerate() {
-        level(
+    heading(p, 12., 18., "manual");
+    heading(p, 294., 18., "bass");
+    heading(p, 423., 18., "tone");
+    divider(p, 282.);
+    divider(p, 410.);
+    for (i, id) in TRANSISTOR_TABS.into_iter().enumerate() {
+        let x = if i < 5 {
+            12. + i as f32 * 53.
+        } else {
+            294. + (i - 5) as f32 * 54.
+        };
+        let on = plain(params, id) != 0.;
+        let mid = x + 24.;
+        tile(p, [x, 35.], [x + 48., 186.], on);
+        label(
             p,
-            params,
+            [mid, 59.],
+            match i {
+                5 => "tab_16",
+                6 => "tab_8",
+                _ => id,
+            },
+            on,
+        );
+        p.rectangle(
+            [mid - 3., 87.],
+            [mid + 3., 145.],
+            CORNER,
+            Style::fill(Paint::role(if on { INK } else { "surface.0" })),
+        );
+        let y = if on { 133. } else { 87. };
+        p.rectangle(
+            [mid - 11., y],
+            [mid + 11., y + 12.],
+            CORNER,
+            Style::fill(Paint::role(if on { "text.1" } else { "text.3" })),
+        );
+        p.label(
+            [mid, 168.],
+            if on { "on" } else { "off" },
+            Alignment::Center,
+            TextStyle::Small,
+            Paint::role("text.2"),
+        );
+        target(p, id, [x, 35.], [x + 48., 186.], toggle(params, id));
+    }
+    for (i, id) in ["brightness", "vibrato_depth"].into_iter().enumerate() {
+        let y = 56. + i as f32 * 70.;
+        let v = plain(params, id) as f32;
+        p.label(
+            [423., y],
             id,
-            [382.0 + index as f32 * 103.0, 92.0],
-            [94.0, 33.0],
+            Alignment::Left,
+            TextStyle::Ui,
+            Paint::role("text.2"),
+        );
+        p.value(
+            [583., y],
+            format!("{:.0} %", v * 100.),
+            Alignment::Right,
+            TextStyle::Small,
+            Paint::role("text.1"),
+        );
+        let end = 428. + v * RAIL;
+        p.line(
+            [428., y + 30.],
+            [428. + RAIL, y + 30.],
+            Paint::role("surface.5"),
+            4.,
+        );
+        if v > 0. {
+            p.line([428., y + 30.], [end, y + 30.], Paint::role(INK), 4.);
+        }
+        p.circle([end, y + 30.], 5., Style::fill(Paint::role("text.1")));
+        target(
+            p,
+            id,
+            [422., y - 10.],
+            [584., y + 45.],
+            horizontal(params, id, RAIL),
         );
     }
 }
 
 fn accordion(p: &mut Painter, params: &Parameters) {
-    let harmonium = plain(params, "acc_build") != 0.0;
+    let harmonium = plain(params, "acc_build") != 0.;
+    heading(p, 11., 18., "acc-reeds");
     for (index, id) in REGISTER_IDS.into_iter().enumerate() {
-        let x = 33.0 + index as f32 * 65.0;
+        let x = 42. + index as f32 * REED_PITCH;
         let on = plain(params, "acc_register") == index as f64;
-        p.circle([x, 62.0], PIPE_RADIUS, outline(on));
-        for (center, audible) in [
-            [x, 70.0],
-            [x - 6.0, 62.0],
-            [x, 62.0],
-            [x + 6.0, 62.0],
-            [x, 54.0],
-        ]
-        .into_iter()
-        .zip(komponist_pipe::activity::treble_banks(index, harmonium))
+        let min = [x - 30., 32.];
+        let max = [x + 30., 113.];
+        tile(p, min, max, on);
+        p.circle(
+            [x, 62.],
+            17.,
+            Style::stroke(Paint::role(if on { INK } else { "text.3" }), 1.),
+        );
+        for y in [56., 68.] {
+            p.line([x - 15., y], [x + 15., y], Paint::role("surface.5"), 1.);
+        }
+        for (center, audible) in [[x, 72.], [x - 7., 62.], [x, 62.], [x + 7., 62.], [x, 52.]]
+            .into_iter()
+            .zip(komponist_pipe::activity::treble_banks(index, harmonium))
         {
             if audible {
                 p.circle(
                     center,
-                    2.0,
-                    Style::fill(Paint::role(if on { INK } else { "text.2" })),
+                    2.,
+                    Style::fill(Paint::role(if on { INK } else { "text.1" })),
                 );
             }
         }
-        label(p, [x, 90.0], id, on);
-        target(
-            p,
+        p.label(
+            [x, 97.],
             id,
-            [x - PIPE_RADIUS, 46.0],
-            [x + PIPE_RADIUS, 78.0],
-            Action::Set {
-                param_id: wire(params, "acc_register"),
-                value: index as f64,
-            },
+            Alignment::Center,
+            TextStyle::Small,
+            Paint::role("text.1").mix(if on { 0.25 } else { 0. }),
         );
+        target(p, id, min, max, set(params, "acc_register", index));
     }
-    for (index, id) in ["accordion-build", "harmonium"].into_iter().enumerate() {
-        option(
+    p.line([11., 125.], [585., 125.], Paint::role("line.2"), 1.);
+    heading(p, 11., 145., "acc-build");
+    let pitch = if harmonium { 289. } else { 143. };
+    for (i, key) in ["accordion-build", "harmonium"].into_iter().enumerate() {
+        button(
             p,
-            params,
-            id,
-            "acc_build",
-            index,
-            [14.0 + index as f32 * 105.0, 151.0],
-            [99.0, 26.0],
+            key,
+            if i == 0 { "accordion" } else { key },
+            [11. + pitch * i as f32, 161.],
+            pitch - 5.,
+            i == usize::from(harmonium),
+            set(params, "acc_build", i),
         );
     }
     if !harmonium {
-        for (index, id) in ["bass", "contrabass", "bright"].into_iter().enumerate() {
-            option(
+        heading(p, 304., 145., "acc-bass-register");
+        for (i, key) in ["bass", "contrabass", "bright"].into_iter().enumerate() {
+            button(
                 p,
-                params,
-                id,
-                "acc_bass_register",
-                index,
-                [271.0 + index as f32 * 103.0, 151.0],
-                [96.0, 26.0],
+                key,
+                key,
+                [304. + 95. * i as f32, 161.],
+                90.,
+                plain(params, "acc_bass_register") == i as f64,
+                set(params, "acc_bass_register", i),
             );
         }
     }
-}
-
-fn option(
-    p: &mut Painter,
-    params: &Parameters,
-    name: &str,
-    id: &str,
-    value: usize,
-    min: [f32; 2],
-    size: [f32; 2],
-) {
-    let value = value as f64;
-    button(
-        p,
-        name,
-        min,
-        size,
-        plain(params, id) == value,
-        Action::Set {
-            param_id: wire(params, id),
-            value,
-        },
-    );
-}
-
-fn toggle(p: &mut Painter, params: &Parameters, id: &str, min: [f32; 2], size: [f32; 2]) {
-    button(
-        p,
-        id,
-        min,
-        size,
-        plain(params, id) != 0.0,
-        Action::Toggle {
-            param_id: wire(params, id),
-        },
-    );
-}
-
-fn button(p: &mut Painter, id: &str, min: [f32; 2], size: [f32; 2], on: bool, action: Action) {
-    let max = [min[0] + size[0], min[1] + size[1]];
-    p.rectangle(min, max, CORNER, outline(on));
-    let caption = if id == "accordion-build" {
-        "accordion"
-    } else {
-        id
-    };
-    label(
-        p,
-        [min[0] + size[0] * 0.5, min[1] + size[1] * 0.5],
-        caption,
-        on,
-    );
-    target(p, id, min, max, action);
-}
-
-fn level(p: &mut Painter, params: &Parameters, id: &str, min: [f32; 2], size: [f32; 2]) {
-    button(
-        p,
-        id,
-        min,
-        size,
-        false,
-        Action::Drag {
-            x: Some(Axis {
-                param_id: wire(params, id),
-                per_unit: 1.0 / size[0],
-            }),
-            y: None,
-        },
-    );
 }
