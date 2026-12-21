@@ -4,10 +4,12 @@ use komponist_device_adapter::Parameters;
 use komponist_device_sdk::display::{
     Action, Alignment, Axis, Condition, Group, INK, Paint, Painter, Style, TextStyle, Value, live,
 };
-use komponist_device_sdk::{LiveSource, Panel, SliderList, SliderRow, SliderSection, SliderTabs};
+use komponist_device_sdk::{
+    LiveSource, Panel, SliderList, SliderRow, SliderSection, SliderTabs, TableLabels,
+};
 use komponist_i18n::Lang;
 use komponist_model::params::ParamId;
-use komponist_model::params::layout::{Cell, CellParam, WidgetKind};
+use komponist_model::params::layout::{Cell, CellParam, TableEntry, ValueTable, WidgetKind};
 use komponist_pipe::activity;
 
 use super::{CORNER, MODELS, Text, canvas, heading, plain, wire};
@@ -31,7 +33,7 @@ const PARTS: [[Part; 5]; 4] = [
             Lang::pipe_works_generator,
             &["click", "leakage", "tuning"],
         ),
-        ("scanner", Lang::pipe_scanner, &[]),
+        ("scanner", Lang::pipe_scanner, &["scanner"]),
         (
             "amplifier",
             Lang::pipe_works_amplifier,
@@ -40,7 +42,7 @@ const PARTS: [[Part; 5]; 4] = [
         (
             "rotor",
             Lang::pipe_rotor_speed,
-            &["rotor_acceleration", "rotor_balance"],
+            &["rotor_speed", "rotor_acceleration", "rotor_balance"],
         ),
         ("mics", Lang::pipe_rotor_mics, &["rotor_mics"]),
     ],
@@ -59,7 +61,7 @@ const PARTS: [[Part; 5]; 4] = [
         (
             "rotor",
             Lang::pipe_rotor_speed,
-            &["rotor_acceleration", "rotor_balance"],
+            &["rotor_speed", "rotor_acceleration", "rotor_balance"],
         ),
         ("mics", Lang::pipe_rotor_mics, &["rotor_mics"]),
     ],
@@ -80,7 +82,7 @@ const PARTS: [[Part; 5]; 4] = [
             &["tremulant_depth", "tremulant_rate"],
         ),
         ("swell", Lang::pipe_swell, &["expression"]),
-        ("tuning", Lang::pipe_tuning, &["tuning"]),
+        ("tuning", Lang::pipe_tuning, &["temperament", "tuning"]),
     ],
     [
         (
@@ -118,6 +120,39 @@ pub(super) fn install(panel: &mut Panel) {
     });
     panel.canvases.insert((1, 0), definition);
 
+    // Use the same localized enum entries as the parameter controls on other pages.
+    for key in ["scanner", "rotor_speed", "temperament"] {
+        let id = ParamId::new(key);
+        let entries = panel.choice_labels[&id].clone();
+        panel.grid.value_tables.push(ValueTable {
+            key: key.into(),
+            params: vec![id],
+            entries: entries
+                .iter()
+                .map(|labels| TableEntry {
+                    label: labels[&panel.default_locale].clone(),
+                    ..Default::default()
+                })
+                .collect(),
+            ..Default::default()
+        });
+        panel.table_labels.insert(
+            key.into(),
+            TableLabels {
+                menu_entries: vec![None; entries.len()],
+                entries,
+                ..Default::default()
+            },
+        );
+    }
+    panel.row_bypasses.insert(
+        ParamId::new("rotor_speed"),
+        (
+            ParamId::new("rotor_off"),
+            super::super::labels(Lang::pipe_rotor_off),
+        ),
+    );
+    panel.expand_knobs.insert((1, 3));
     let page = &mut panel.grid.pages[1];
     page.cols = 12;
     page.dividers.clear();
@@ -125,17 +160,15 @@ pub(super) fn install(panel: &mut Panel) {
         Cell::span(0, 0, COLUMNS, 3, WidgetKind::Canvas, CellParam::None),
         parameter(COLUMNS, 0, 1, WidgetKind::Knob, "expression"),
         parameter(COLUMNS + 1, 0, 1, WidgetKind::Knob, "split"),
-        Cell::half(
+        Cell::span(
             COLUMNS + 2,
             0,
             2,
-            komponist_model::params::layout::Half::Top,
+            1,
             WidgetKind::Dropdown,
             CellParam::PerValue {
                 follows: "model".into(),
-                ids: ["scanner", "rotor_speed", "temperament", "acc_build"]
-                    .map(|key| Some(key.to_owned()))
-                    .into(),
+                ids: vec![None, None, None, Some("acc_build".into())],
             },
         ),
         Cell::span(COLUMNS, 1, 4, 2, WidgetKind::SliderList, CellParam::None),
@@ -171,6 +204,13 @@ pub(super) fn install(panel: &mut Panel) {
                             .flat_map(|(model, parts)| {
                                 let id = id.clone();
                                 parts[part].2.iter().map(move |key| SliderRow {
+                                    card_labels: match *key {
+                                        "scanner" => Some(super::super::labels(Lang::param_mode)),
+                                        "rotor_speed" => {
+                                            Some(super::super::labels(Lang::pipe_card_speed))
+                                        }
+                                        _ => None,
+                                    },
                                     shown_when: Some((id.clone(), model as f64, model as f64)),
                                     ..SliderRow::new(*key)
                                 })

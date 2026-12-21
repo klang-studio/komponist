@@ -100,6 +100,11 @@ pub struct PageLabels {
 /// A device core grid and its localized presentation. Cell parameters use nice-plug author IDs.
 #[derive(Default)]
 pub struct Panel {
+    /// Flat table parameter to its bypass switch and the first menu entry's labels.
+    pub row_bypasses: BTreeMap<ParamId, (ParamId, Labels)>,
+    /// Page and cell indices of optional dropdowns whose two preceding knobs
+    /// take the vacant space when the value variant is unbound.
+    pub expand_knobs: BTreeSet<(usize, usize)>,
     /// Optional persistent enum in the card header and its display order.
     pub header_choice: Option<(ParamId, Vec<usize>)>,
     /// Slider selectors whose options are already available on a canvas.
@@ -620,6 +625,11 @@ pub unsafe fn compile<P: ClapPlugin>(
                         let mut rows = Vec::new();
                         for row in &section.rows {
                             let mut value = json!({"param_id": resolve_id(&row.param)?});
+                            if let Some((switch, labels)) = panel.row_bypasses.get(&row.param) {
+                                value["bypass"] = json!({
+                                    "param_id": resolve_id(switch)?, "labels": compact(labels.clone(), panel)
+                                });
+                            }
                             // The row names its parameter in every view, as a control does.
                             if let Some(labels) = row
                                 .labels
@@ -956,6 +966,9 @@ pub unsafe fn compile<P: ClapPlugin>(
                     "col": cell.col, "row": cell.row, "cols": cell.cols, "rows": cell.rows,
                     "value_variants": entries,
                 });
+                if panel.expand_knobs.contains(&(page_index, cell_index)) {
+                    wire_cell["expand_knobs"] = json!(true);
+                }
                 card_labels(&mut wire_cell, panel, bound, &mut resolve_id, &mut carded)?;
                 if let Some((key, _)) = selector {
                     wire_cell["follows"] = json!(key);

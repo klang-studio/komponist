@@ -1213,6 +1213,9 @@ fn grid_template(template: &str, names: &[&str], required: Option<&str>) -> bool
 /// A single parameter binding and its position.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct Cell {
+    /// Let the two preceding knobs share this dropdown's space when its binding is absent.
+    #[serde(default)]
+    pub expand_knobs: bool,
     pub widget: Widget,
     pub col: u8,
     pub row: u8,
@@ -1299,6 +1302,8 @@ pub struct SliderSection {
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct SliderRow {
+    /// An independent on/off parameter exposed as the first choice of a flat value table.
+    pub bypass: Option<RowBypass>,
     pub param_id: u32,
     /// The parameter's name, as a control cell's `labels`: it names the parameter in every view.
     pub labels: Option<Labels>,
@@ -1307,6 +1312,13 @@ pub struct SliderRow {
     /// The row shows only while another parameter has a value in this range; the rows after
     /// it move up.
     pub shown_when: Option<EnabledWhen>,
+}
+
+/// Selecting this entry bypasses the control without losing its selected value.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct RowBypass {
+    pub param_id: u32,
+    pub labels: Labels,
 }
 
 /// Sections of one slider list's option.
@@ -1353,7 +1365,9 @@ impl SliderList {
         self.tab_sets.iter().map(|sets| sets.param_id).chain(
             self.sections.iter().flatten().flat_map(|section| {
                 section.rows.iter().flat_map(|row| {
-                    std::iter::once(row.param_id).chain(row.shown_when.map(|when| when.param_id))
+                    std::iter::once(row.param_id)
+                        .chain(row.bypass.as_ref().map(|b| b.param_id))
+                        .chain(row.shown_when.map(|when| when.param_id))
                 })
             }),
         )
@@ -2520,11 +2534,27 @@ impl NativeLayout {
                 "selector option headings",
             )?;
             for (cell_index, cell) in page.cells.iter().enumerate() {
+                if cell.expand_knobs {
+                    check(
+                        cell.widget == Widget::Dropdown
+                            && cell.half.is_none()
+                            && cell.follows.is_none()
+                            && cell.value_variants.len() == 1
+                            && [1, 2].iter().all(|offset| {
+                                page.cells.iter().any(|other| {
+                                    other.widget == Widget::Knob
+                                        && other.row == cell.row
+                                        && other.col.checked_add(*offset) == Some(cell.col)
+                                })
+                            }),
+                        "expanding knob pair",
+                    )?;
+                }
                 let (min, max, half, rows) = match cell.widget {
                     Widget::Knob => (1, 1, false, 1..=1),
                     Widget::KnobLarge => (2, 2, false, 1..=1),
                     Widget::Number => (1, 2, true, 1..=1),
-                    Widget::Dropdown | Widget::ActionMenu => (2, 2, true, 1..=1),
+                    Widget::Dropdown | Widget::ActionMenu => (2, 2, !cell.expand_knobs, 1..=1),
                     Widget::DropdownSelector => (2, max_columns, true, 1..=1),
                     Widget::Segment | Widget::ToggleButton | Widget::Selector => {
                         (1, max_columns, true, 1..=1)
