@@ -19,6 +19,8 @@
 #[path = "engine_perf/bundled.rs"]
 mod bundled;
 mod common;
+#[path = "engine_perf/wind.rs"]
+mod wind;
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -242,7 +244,7 @@ fn measure(name: &str, app: &mut App, buffer: u32, devices: &[DeviceId]) {
     );
     sampled.sort_by(f32::total_cmp);
     eprintln!(
-        "{name}: {} callbacks of {buffer} frames, load {:.1} % (median of smoothed 100 ms samples), \
+        "{name}: {} callbacks of {buffer} frames, load {:.2} % (median of smoothed 100 ms samples), \
          callback p95/p99 {p95}/{p99} % (400 % includes overflow), peak {:.1} %, \
          overruns {}, xruns {}, late bridge blocks {}",
         stats.callbacks() - callbacks,

@@ -494,6 +494,26 @@ fn pressure_brightens_the_reeds_and_the_cylinder_suppresses_even_partials() {
 }
 
 #[test]
+fn growl_automation_preserves_host_slice_independence() {
+    let run = |block| {
+        let mut wind = Wind::default();
+        wind.note_on(57, 94);
+        let mut audio = Vec::new();
+        for (samples, depth) in [(183, 0.), (829, 0.7), (107, 0.), (969, 0.4)] {
+            set(&mut wind, "growl", depth);
+            let mut remaining = samples;
+            while remaining != 0 {
+                let size = usize::min(block, remaining);
+                audio.extend(render(&mut wind, size));
+                remaining -= size;
+            }
+        }
+        audio
+    };
+    assert_eq!(run(256), run(17));
+}
+
+#[test]
 fn combined_modulation_agrees_with_filtered_double_rate_render() {
     // Compare against a 96 kHz render at identical control times. Exclude the
     // deliberately uncorrelated noise and the sample-rate-dependent room path.

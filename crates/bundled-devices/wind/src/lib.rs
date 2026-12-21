@@ -4,6 +4,7 @@ mod bore;
 mod breath;
 mod device;
 pub mod motion;
+mod phase;
 mod register;
 mod room;
 mod spectrum;
@@ -52,12 +53,18 @@ pub struct Wind {
     room: room::Reflections,
     previous: Option<f32>,
     volume: f32,
+    level: f32,
+    smoothing: f32,
     residual: f32,
     map: [Fingering; 128],
 }
 pub fn dsp() -> Box<dyn Dsp> {
     Box::new(Wind::default())
 }
+fn output_smoothing(sr: f32) -> f32 {
+    1. - (-1. / (0.005 * sr)).exp()
+}
+
 impl Default for Wind {
     fn default() -> Self {
         let mut p = Controls([0.; 141]);
@@ -65,10 +72,13 @@ impl Default for Wind {
             p.0[device::wire(i).unwrap() as usize] = v as f32;
         }
         let map = Self::table(&p);
+        let level = 10_f32.powf(p[Volume] / 20.);
         Self {
             monitor: motion::Monitor::default(),
             map,
-            volume: 10_f32.powf(p[Volume] / 20.),
+            volume: level,
+            level,
+            smoothing: output_smoothing(48000.),
             p,
             bank: spectrum::Bank::load(),
             input: breath::Input::default(),
@@ -272,6 +282,7 @@ impl Dsp for Wind {
     }
     fn activate(&mut self, sr: f32) {
         self.sr = sr;
+        self.smoothing = output_smoothing(sr);
         self.room = room::Reflections::new(sr);
         self.reset();
     }
@@ -284,7 +295,7 @@ impl Dsp for Wind {
         self.input = breath::Input::default();
         self.previous = None;
         self.residual = 0.;
-        self.volume = 10_f32.powf(self.p[Volume] / 20.);
+        self.volume = self.level;
     }
     fn is_instrument(&self) -> bool {
         true
@@ -303,6 +314,7 @@ impl Dsp for Wind {
         }
         self.p.0[w as usize] = value;
         match w {
+            Volume => self.level = 10_f32.powf(value / 20.),
             Controller => self.input.timeout = 0,
             Voices => {
                 self.release(None, true);
@@ -433,8 +445,7 @@ impl Dsp for Wind {
     }
     fn process(&mut self, _: [&[f32]; 2], output: [&mut [f32]; 2]) {
         let [left, right] = output;
-        let level = 10_f32.powf(self.p[Volume] / 20.);
-        let smoothing = 1. - (-1. / (0.005 * self.sr)).exp();
+        let smoothing = self.smoothing;
         let mut active = false;
         left.fill(0.);
         for slot in self.slots.iter_mut() {
@@ -459,7 +470,7 @@ impl Dsp for Wind {
             if self.residual.abs() < 1e-12 {
                 self.residual = 0.;
             }
-            self.volume += smoothing * (level - self.volume);
+            self.volume += smoothing * (self.level - self.volume);
             let [a, b] = self.room.tick(&self.p, sum);
             // Keep the normal range linear and bound extreme coincident stacks.
             let output = |x: f32| {

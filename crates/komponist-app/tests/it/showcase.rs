@@ -184,12 +184,15 @@ fn check_factory_presets(project: &Project, host: &dyn DeviceHost, factory: &Plu
                 .expect("factory preset state");
             // The Bass preset is deliberately gentler for the demo's pre-fader kick, the Lead has a
             // mod-wheel wobble and the Keys a mod-wheel vibrato. The cello uses key switches
-            // and an authored dynamics envelope.
+            // and an authored dynamics envelope. The tenor uses MIDI breath and growl,
+            // and the trumpet plays polyphonic chords.
             let edited = matches!(
                 (track, expected),
                 ("Bass", "Ducking")
                     | ("Lead", "Saw Lead")
                     | ("Keys", "E-Piano")
+                    | ("Tenor", "Tenor Sax")
+                    | ("Trumpet", "Trumpet")
                     | ("Cello", "Quartet Desk")
                     | (pipe::TONEWHEEL_TRACK, pipe::TONEWHEEL_PRESET)
             );

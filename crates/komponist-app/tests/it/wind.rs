@@ -43,9 +43,31 @@ fn wind_controls_and_demo_phrases() {
         panic!("expected a tenor phrase")
     };
     let notes = &midi.active().notes;
-    let [bend] = midi.active().controllers.as_slice() else {
-        panic!("expected the demo's pitch-bend lane")
+    let [breath, bend] = midi.active().controllers.as_slice() else {
+        panic!("expected the demo's breath and pitch-bend lanes")
     };
+    assert_eq!(breath.kind, komponist_model::ControllerKind::Cc(2));
+    assert!(breath.linear);
+    assert_eq!(breath.points.first().map(|&(_, value)| value), Some(0));
+    // Sustain the slur through both note changes, then breathe before the answer.
+    let slur_end = notes[2].start + notes[2].length;
+    for note in notes.iter() {
+        assert!(breath.value_at(note.start).is_some_and(|v| v > 0));
+    }
+    assert!(
+        breath
+            .points
+            .iter()
+            .all(|&(at, value)| at < notes[0].start || at >= slur_end || value > 0)
+    );
+    assert!(
+        breath
+            .points
+            .iter()
+            .any(|&(at, value)| slur_end <= at && at < notes[3].start && value == 0)
+    );
+    assert!(breath.points.iter().all(|&(_, value)| value & 0x7f == 0));
+    assert_eq!(breath.points.last().map(|&(_, value)| value), Some(0));
     assert_eq!(bend.kind, komponist_model::ControllerKind::PitchBend);
     assert!(bend.linear);
     assert!(bend.points.iter().any(|&(_, value)| value != 8192));
@@ -56,13 +78,22 @@ fn wind_controls_and_demo_phrases() {
             komponist_model::Tick(8)
         );
     }
-    assert!(notes[2].start + notes[2].length < notes[3].start);
+    assert!(slur_end < notes[3].start);
     let brass = demo
         .tracks
         .iter()
         .find(|t| t.name == komponist_app::showcase::wind::BRASS)
         .unwrap();
     assert_eq!(brass.channel.devices[0].plugin.id, PLUGIN);
+    let komponist_model::ClipContent::Midi(midi) = &brass.clips[0].content else {
+        panic!("expected polyphonic brass stabs")
+    };
+    let stabs = midi.active().notes.as_slice();
+    assert_eq!(stabs.len(), 12);
+    for chord in stabs.as_chunks::<3>().0 {
+        assert!(chord.iter().all(|note| note.start == chord[0].start));
+        assert!(chord.windows(2).all(|pair| pair[0].pitch != pair[1].pitch));
+    }
     let flute = demo
         .tracks
         .iter()
@@ -72,6 +103,15 @@ fn wind_controls_and_demo_phrases() {
     assert!(
         track.clips[0].start < flute.clips[0].start && flute.clips[0].start < brass.clips[0].start
     );
+    let tenor = track.channel.devices[0].id;
+    let brass = brass.channel.devices[0].id;
+    let mut app = App::headless(demo);
+    wait_for_layout(&mut app, tenor);
+    wait_for_layout(&mut app, brass);
+    assert_authored_plain(&app, tenor, "source", 1.0);
+    assert_authored_plain(&app, tenor, "controller", 0.0);
+    assert_authored_plain(&app, tenor, "growl", 0.12);
+    assert_authored_plain(&app, brass, "voices", 1.0);
 }
 
 fn click(h: &mut Harness<'_, App>, role: Role, label: &str) {
