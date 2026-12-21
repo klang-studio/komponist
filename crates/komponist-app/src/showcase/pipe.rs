@@ -71,7 +71,7 @@ pub(super) fn add_tracks(project: &mut Project, host: &PluginHost) -> Result<(),
     }
 
     let pipes = super::prepare_device(host, "pipe", Some(PIPES_PRESET), &[], &[])?;
-    let (track, _) = add_track(project, PIPES_TRACK, Hue::VIOLET, -6.54, pipes);
+    let (track, _) = add_track(project, PIPES_TRACK, Hue::VIOLET, -16.34, pipes);
     // Open A-minor intervals answer the organ without doubling the lead melody.
     add_clip(
         project,

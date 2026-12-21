@@ -67,7 +67,7 @@ pub(super) fn add_track(
     )
     .expect("showcase cello clip");
     let track = Arc::make_mut(next.tracks.iter_mut().find(|t| t.id == id).unwrap());
-    track.channel.volume_db = -10.02;
+    track.channel.volume_db = -14.32;
     track.channel.pan = -0.18;
     let device = &mut track.channel.devices[0];
     let target = AutomationTarget::Param {

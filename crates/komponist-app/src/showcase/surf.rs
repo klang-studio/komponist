@@ -29,7 +29,13 @@ pub(super) fn add_track(
     project: &mut Project,
     host: &komponist_session::device_host::PluginHost,
 ) -> Result<(), String> {
-    let prepared = prepare_device(host, "surf", Some(PRESET), &[], &["osc_a_pos", "osc_b_pos"])?;
+    let prepared = prepare_device(
+        host,
+        "surf",
+        Some(PRESET),
+        &[super::synth_volume(-9.0)],
+        &["osc_a_pos", "osc_b_pos"],
+    )?;
     let position_a = prepared.targets["osc_a_pos"].0.clone();
     let position_b = prepared.targets["osc_b_pos"].0.clone();
     let (next, track) = edits::add_track(

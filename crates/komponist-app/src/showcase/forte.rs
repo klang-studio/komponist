@@ -19,7 +19,7 @@ pub const UPRIGHT_TRACK: &str = "Upright";
 /// The factory preset it plays: the worn upright.
 pub const UPRIGHT_PRESET: &str = "Parlour";
 /// Its volume in dB (set by `render_levels`).
-const UPRIGHT_VOLUME_DB: f32 = -6.02;
+const UPRIGHT_VOLUME_DB: f32 = -1.22;
 
 pub(super) fn add_tracks(
     project: &mut Project,
