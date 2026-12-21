@@ -68,7 +68,7 @@ impl Neck {
         }
     }
     /// Nominal scale lengths shared with the Pick spike.
-    fn scale_mm(self) -> f32 {
+    pub(crate) fn scale_mm(self) -> f32 {
         match self.build {
             Build::Classical => 650.0,
             Build::Bass { .. } => 864.0,

@@ -21,7 +21,7 @@ fn preset_features_and_block_independence() {
         for (index, value) in values.iter().copied().enumerate() {
             synth.set_param(index, value);
         }
-        let key = 64;
+        let key = if i >= 9 { 28 } else { 64 };
         let mut render = |block| {
             let mut out = [vec![0.; 24000], vec![0.; 24000]];
             let [l, r] = &mut out;
@@ -83,7 +83,12 @@ fn set(s: &mut Pick, id: &str, value: f64) {
 }
 #[test]
 fn assigned_wire_blocks() {
-    let mut expected = (1..=11).chain(64..=67).chain(69..=77).chain(128..=133);
+    let mut expected = (0..=0)
+        .chain(192..=208)
+        .chain(1..=11)
+        .chain(64..=67)
+        .chain(69..=77)
+        .chain(128..=133);
     for i in 0..SPEC.params().len() {
         assert_eq!(Some(device::wire(i).unwrap() as usize), expected.next());
     }
@@ -282,7 +287,7 @@ fn build_change_fades_for_twenty_ms_and_starts_the_octave_course() {
     s.note_on(40, 100);
     for gain in [0.5, 1.] {
         s.process([&[]; 2], [&mut [0.; 480], &mut [0.; 480]]);
-        let [old, _, new] = &s.engine.guitars;
+        let [old, _, new, ..] = &s.engine.guitars;
         assert!((old.gain + gain - 1.).abs() < 1e-4);
         assert!((new.gain - gain).abs() < 1e-4);
     }
@@ -299,5 +304,196 @@ fn bridge_only_drives_free_strings() {
         let strings = &s.engine.guitars[0].strings;
         assert!(strings[0].level() > 0.);
         assert_eq!(strings[1..].iter().any(|s| s.level() > 0.), resonance > 0.);
+    }
+}
+
+fn instrument(name: &str) -> Pick {
+    let mut s = Pick::new();
+    let index = SPEC.presets().iter().position(|p| p.name == name).unwrap();
+    for (i, v) in SPEC.preset_values(index).unwrap().into_iter().enumerate() {
+        s.set_param(i, v);
+    }
+    s.activate(48000.);
+    s
+}
+fn play(s: &mut Pick, key: u8, n: usize) -> Vec<f32> {
+    let mut l = vec![0.; n];
+    let mut r = l.clone();
+    s.note_on(key, 95);
+    s.process([&[]; 2], [&mut l, &mut r]);
+    assert!(l.iter().all(|v| v.is_finite()));
+    l
+}
+fn upper_fraction(x: &[f32]) -> f64 {
+    let mut fft = realfft::RealFftPlanner::<f64>::new();
+    let fft = fft.plan_fft_forward(x.len());
+    let mut buf = fft.make_input_vec();
+    let mut bins = fft.make_output_vec();
+    for (i, &sample) in x.iter().enumerate() {
+        buf[i] = sample as f64 * (1. - (std::f64::consts::TAU * i as f64 / x.len() as f64).cos());
+    }
+    fft.process(&mut buf, &mut bins).unwrap();
+    let total = bins.iter().map(|b| b.norm_sqr()).sum::<f64>();
+    bins[x.len() / 24..]
+        .iter()
+        .map(|b| b.norm_sqr())
+        .sum::<f64>()
+        / total
+}
+#[test]
+fn flatwound_loses_upper_partials_faster() {
+    let ratio = |flat| {
+        let mut s = instrument("Plectrum Bass");
+        set(&mut s, "output", 0.);
+        set(&mut s, "noises", 0.);
+        set(&mut s, "winding", flat);
+        let x = play(&mut s, 28, 14400);
+        upper_fraction(&x[9600..]) / upper_fraction(&x[..4800])
+    };
+    let round = ratio(0.);
+    let flat = ratio(1.);
+    assert!(flat < round * 0.5, "flat {flat}, round {round}");
+}
+#[test]
+fn the_bridge_is_brighter_than_the_neck() {
+    let brightness = |pos| {
+        let mut s = instrument("Clean Funk");
+        set(&mut s, "pickup_select", pos);
+        set(&mut s, "amp_off", 1.);
+        set(&mut s, "noises", 0.);
+        upper_fraction(&play(&mut s, 40, 9600))
+    };
+    let neck = brightness(0.);
+    let bridge = brightness(4.);
+    assert!(neck < bridge, "neck {neck}, bridge {bridge}");
+}
+#[test]
+fn direct_bypasses_the_entire_amp_and_cabinet() {
+    let mut s = instrument("Direct");
+    let first = play(&mut s, 52, 8192);
+    s.reset();
+    set(&mut s, "amp", 2.);
+    set(&mut s, "gain", 1.);
+    set(&mut s, "cabinet", 2.);
+    set(&mut s, "mic_axis", 1.);
+    assert_eq!(play(&mut s, 52, 8192), first);
+    s.reset();
+    set(&mut s, "amp_off", 0.);
+    assert_ne!(play(&mut s, 52, 8192), first);
+}
+#[test]
+fn bass_mix_aligns_the_direct_signal_to_the_amp() {
+    let render = |mode| {
+        let mut s = instrument("Plectrum Bass");
+        set(&mut s, "noises", 0.);
+        set(&mut s, "output", mode);
+        play(&mut s, 28, 8192)
+            .into_iter()
+            .map(f32::atanh)
+            .collect::<Vec<_>>()
+    };
+    let di = render(0.);
+    let amp = render(1.);
+    let mix = render(2.);
+    assert_ne!(di, amp);
+    for ((d, a), m) in di.iter().zip(&amp[15..]).zip(&mix[15..]) {
+        assert!((m - 0.5 * (d + a)).abs() < 1e-5);
+    }
+}
+
+#[test]
+fn opening_low_e_survives_the_pick_click_at_every_sleep_offset() {
+    let mut s = instrument("Plectrum Bass");
+    for offset in 0..64 {
+        s.reset();
+        let mut silence = [0.; 64];
+        let mut r = silence;
+        s.process([&[]; 2], [&mut silence[..offset], &mut r[..offset]]);
+        let x = play(&mut s, 28, 14400);
+        for part in x[2400..].chunks(2400) {
+            assert!(power(part) > 1e-6, "offset {offset}");
+        }
+    }
+}
+#[test]
+fn model_switches_and_amp_edits_are_realtime_safe() {
+    let mut s = instrument("Clean Funk");
+    let mut l = [0.; 3072];
+    let mut r = l;
+    for model in [2., 0., 1., 2., 1., 0.] {
+        assert_no_alloc(|| {
+            set(&mut s, "model", model);
+            set(&mut s, "bass_build", 1.);
+            for kind in [0., 1., 2.] {
+                set(&mut s, "amp", kind);
+                set(&mut s, "cabinet", kind);
+                set(&mut s, "gain", kind / 2.);
+                set(&mut s, "bass", kind / 2.);
+                set(&mut s, "pickup_type", kind / 2.);
+                set(&mut s, "tone", kind / 2.);
+                set(&mut s, "output", kind);
+                s.note_on(if model == 2. { 23 } else { 40 }, 95);
+                s.process([&[]; 2], [&mut l, &mut r]);
+            }
+        });
+        assert!(power(&l[1000..]) > 1e-8);
+    }
+}
+#[test]
+#[ignore = "measure the actual Lead path in a release build"]
+fn lead_cpu() {
+    for bpm in [150, 120] {
+        let mut s = instrument("Singing Lead");
+        set(&mut s, "cabinet", 2.);
+        if bpm == 150 {
+            // Reproduce the #611 sixteenth-note run on the lower three strings.
+            for (k, v) in [
+                ("cabinet", 2.),
+                ("pickup_select", 4.),
+                ("tone", 1.),
+                ("gain", 0.8),
+                ("bass", 0.5),
+                ("mid", 0.5),
+                ("treble", 0.5),
+            ] {
+                set(&mut s, k, v);
+            }
+        }
+        s.set_tempo(bpm as f64);
+        let (notes, blocks, gate) = if bpm == 150 {
+            (80, 20, 18)
+        } else {
+            (64, 25, 25)
+        };
+        let mut l = [0.; 240];
+        let mut r = l;
+        let mut costs = [0.; 7];
+        for cost in &mut costs {
+            let now = std::time::Instant::now();
+            let mut energy = 0.;
+            for note in 0..notes {
+                let key = if bpm == 150 {
+                    [40, 43, 45, 47, 50, 52, 47, 45][note % 8] + 5 * ((note / 32) % 2) as u8
+                } else {
+                    [64, 67, 71, 74, 76, 79, 81, 76][note % 8]
+                };
+                s.note_on(key, if bpm == 150 { 102 } else { 98 });
+                for block in 1..=blocks {
+                    s.process([&[]; 2], [&mut l, &mut r]);
+                    std::hint::black_box(&l);
+                    if block == gate {
+                        s.note_off(key);
+                    }
+                }
+                energy += power(&l);
+            }
+            *cost = now.elapsed().as_secs_f64() * 100. / 8.;
+            assert!(energy > 0.001);
+        }
+        costs.sort_by(f64::total_cmp);
+        println!(
+            "Lead 4x, 4x12, 48 kHz, sixteenths at {bpm} BPM: {:.3}% of one core",
+            costs[3]
+        );
     }
 }

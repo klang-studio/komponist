@@ -57,6 +57,9 @@ impl Default for Noises {
     }
 }
 impl Noises {
+    pub fn bass(&mut self) {
+        self.shift = Burst::new([885.3, 923.7, 962.1, 1156.3, 1350.5], 25);
+    }
     pub fn shift(&mut self, mm: f32, speed: f32) {
         let level = (mm / 100.).min(1.) * (speed / 750.).min(1.);
         self.shift

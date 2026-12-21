@@ -12,7 +12,9 @@ use crate::{
 pub struct Guitar {
     pub strings: Vec<StringVoice>,
     pub motion: Motion,
-    body: Body,
+    body: Option<Body>,
+    chain: Option<crate::electric::Chain>,
+    count: usize,
     bridge: Bridge,
     noises: Noises,
     pub gain: f32,
@@ -21,7 +23,9 @@ pub struct Guitar {
 }
 impl Guitar {
     pub fn new(build: usize) -> Self {
-        let defs = if build == 0 {
+        let defs = if build == 3 {
+            builds::ELECTRIC
+        } else if build == 0 {
             builds::CLASSICAL
         } else {
             builds::STEEL
@@ -38,7 +42,9 @@ impl Guitar {
         Self {
             strings,
             motion: Motion::default(),
-            body: Body::new(build),
+            body: (build < 3).then(|| Body::new(build)),
+            chain: None,
+            count: 6,
             bridge: Bridge::default(),
             noises: Noises::default(),
             gain: 0.,
@@ -47,7 +53,10 @@ impl Guitar {
         }
     }
     pub fn reset(&mut self) {
-        self.body.reset();
+        if let Some(b) = &mut self.body {
+            b.reset();
+        }
+        self.chain = None;
         self.bridge = Bridge::default();
         self.noises = Noises::default();
         self.motion = Motion::default();
@@ -55,12 +64,42 @@ impl Guitar {
             s.reset();
         }
     }
+    pub fn configure(&mut self, p: &Params, w: Wire) {
+        if let Some(chain) = &mut self.chain {
+            chain.configure(p, w);
+        }
+    }
     pub fn tune(&mut self, neck: Neck, p: &Params) {
         self.open = neck.open;
+        self.count = neck.courses();
+        let bass = p.slot() == 4;
+        if self.body.is_none() {
+            self.chain = Some(crate::electric::Chain::new(p, bass));
+        }
+        if bass {
+            self.noises.bass();
+            let defs = if p[Wire::Winding] > 0. {
+                builds::BASS_FLAT
+            } else {
+                builds::BASS_ROUND
+            };
+            for (s, d) in self.strings.iter_mut().zip(&defs[5 - self.count..]) {
+                s.set_def(*d);
+            }
+        }
         self.capo = neck.capo;
         for (i, s) in self.strings.iter_mut().enumerate() {
             let c = i % 6;
-            let key = neck.open[c] + neck.capo + s.standard_key() - builds::CLASSICAL[c].key;
+            if c >= self.count {
+                break;
+            }
+            let key = neck.open[c]
+                + neck.capo
+                + if i >= 6 {
+                    s.standard_key() - builds::CLASSICAL[c].key
+                } else {
+                    0
+                };
             s.tune(key, neck.capo, p);
         }
     }
@@ -99,9 +138,8 @@ impl Guitar {
             }
             Event::Muted { velocity } => {
                 self.motion.stroke = Some((c, t.at_us));
-                for s in self.strings[c..].iter_mut().step_by(6) {
-                    let key =
-                        self.open[c] + self.capo + s.standard_key() - builds::CLASSICAL[c].key;
+                for (i, s) in self.strings[c..].iter_mut().step_by(6).enumerate() {
+                    let key = self.open[c] + self.capo + if i > 0 && c < 4 { 12 } else { 0 };
                     s.start(
                         Strike {
                             key,
@@ -109,7 +147,7 @@ impl Guitar {
                             velocity,
                             offset: 0.,
                             attack: Attack::Pluck(Articulation::Dead),
-                            second: key != self.open[c] + self.capo,
+                            second: i > 0,
                         },
                         p,
                     );
@@ -140,6 +178,16 @@ impl Guitar {
         }
     }
     pub fn tick(&mut self, p: &Params, pitch: f32, frame: u64) -> [f32; 2] {
+        if let Some(chain) = &mut self.chain {
+            let strings = &mut self.strings[..self.count];
+            for s in &mut *strings {
+                if !s.sleeping() {
+                    s.tick(0., pitch, p[Wire::Buzz], frame);
+                }
+            }
+            let x = chain.tick(strings, p) + self.noises.tick() * p[Wire::Noises];
+            return [x; 2];
+        }
         let mut played = 0.;
         let mut passive = 0.;
         for s in &mut self.strings {
@@ -152,6 +200,10 @@ impl Guitar {
         self.bridge.update(played, p[Wire::Resonance]);
         let x = played + passive;
         let noise = self.noises.tick() * p[Wire::Noises];
-        self.body.tick(x, p).map(|y| y + noise)
+        self.body
+            .as_mut()
+            .expect("acoustic body")
+            .tick(x, p)
+            .map(|y| y + noise)
     }
 }

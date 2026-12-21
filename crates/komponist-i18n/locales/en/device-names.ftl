@@ -69,4 +69,4 @@ device-name-wind = Wind
 device-description-wind = Woodwinds and brass with adjustable bore geometry and breath control
 
 device-name-pick = Pick
-device-description-pick = Acoustic guitars with modelled strings and body
+device-description-pick = Acoustic guitar, electric guitar and bass with modelled strings and amplifiers

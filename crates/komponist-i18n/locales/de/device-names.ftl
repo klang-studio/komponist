@@ -69,4 +69,4 @@ device-name-wind = Wind
 device-description-wind = Holz- und Blechbläser mit frei formbarer Bohrung und Atemsteuerung
 
 device-name-pick = Pick
-device-description-pick = Akustische Gitarren mit modellierten Saiten und Korpus
+device-description-pick = Akustikgitarre, E-Gitarre und Bass mit modellierten Saiten und Verstärkern
