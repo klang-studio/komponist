@@ -158,22 +158,29 @@ fn the_harmonium_canvas_activates_the_build_and_hides_bass_registration() {
             return;
         };
         click_control(&mut h, Role::RadioButton, lang.pipe_accordion());
+        let bass = lang.pipe_acc_bass();
+        run_until_ui(&mut h, "the accordion bass registration", |h| {
+            h.query_by_role_and_label(Role::RadioButton, bass).is_some()
+        });
         click_control(&mut h, Role::RadioButton, lang.pipe_harmonium());
         assert_authored_plain(h.state(), device, "acc_build", 1.0);
-        let harmonium = h.get_by_role_and_label(Role::RadioButton, lang.pipe_harmonium());
-        assert_eq!(
-            harmonium.accesskit_node().toggled(),
-            Some(egui::accesskit::Toggled::True)
-        );
-        assert!(
-            h.query_by_role_and_label(Role::RadioButton, lang.pipe_acc_bass())
-                .is_none()
-        );
+
+        // Selection follows the authored value immediately. The device publishes
+        // the new hit targets separately, so wait for the complete canvas.
+        run_until_ui(&mut h, "the harmonium without bass registration", |h| {
+            h.query_by_role_and_label(Role::RadioButton, lang.pipe_harmonium())
+                .is_some_and(|node| {
+                    node.accesskit_node().toggled() == Some(egui::accesskit::Toggled::True)
+                })
+                && h.query_by_role_and_label(Role::RadioButton, bass).is_none()
+        });
         page(&mut h, device, 1);
-        assert!(
-            h.query_by_role_and_label(Role::Slider, lang.pipe_bass_level())
-                .is_none()
-        );
+        run_until_ui(&mut h, "the harmonium Works controls", |h| {
+            h.query_by_role_and_label(Role::RadioButton, lang.pipe_acc_reeds())
+                .is_some()
+                && h.query_by_role_and_label(Role::Slider, lang.pipe_bass_level())
+                    .is_none()
+        });
     }
 }
 

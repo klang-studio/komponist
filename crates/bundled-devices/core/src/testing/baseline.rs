@@ -65,10 +65,14 @@ fn preset_index(instrument: Effect, name: &str) -> usize {
         .unwrap_or_else(|| panic!("missing preset {name}"))
 }
 
-/// Check a fresh instance against a second render with irregular host blocks.
+/// Require deterministic playback at a fixed block size before comparing
+/// against an irregular partition with the device's rounding tolerance.
 pub fn assert_partition(instrument: Effect, name: &str, keys: &[u8], rate: f32, tolerance: f32) {
     let preset = preset_index(instrument, name);
     let (a, latency, _) = render(instrument, preset, keys, rate, &[128]);
+    let (repeat, repeat_latency, _) = render(instrument, preset, keys, rate, &[128]);
+    assert_eq!(latency, repeat_latency);
+    assert_same(&a, &repeat, name);
     let (b, other, _) = render(instrument, preset, keys, rate, &[1, 32, 73, 64, 256, 512]);
     assert_eq!(latency, other);
     if tolerance == 0. {
