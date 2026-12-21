@@ -1,8 +1,9 @@
 use super::*;
-use assert_no_alloc::{AllocDisabler, assert_no_alloc};
+use assert_no_alloc::assert_no_alloc;
 
+#[cfg(debug_assertions)]
 #[global_allocator]
-static ALLOCATOR: AllocDisabler = AllocDisabler;
+static ALLOCATOR: assert_no_alloc::AllocDisabler = assert_no_alloc::AllocDisabler;
 
 #[test]
 fn all_instruments_render_without_heap_activity() {
@@ -242,4 +243,25 @@ fn preset_features_and_block_independence() {
         &features::reference(env!("CARGO_MANIFEST_DIR")),
         measured,
     );
+}
+
+#[test]
+fn resampled_ensemble_ignores_host_partitions() {
+    use komponist_device_core::testing::{Effect, baseline};
+    baseline::assert_partition(
+        Effect::new(&SPEC, dsp),
+        "Quartet Desk",
+        &[43, 50, 57],
+        44_100.,
+        0.,
+    );
+}
+
+#[test]
+#[ignore = "same-machine DSP comparison in release mode"]
+fn dsp_baseline() {
+    use komponist_device_core::testing::{Effect, baseline};
+    let instrument = Effect::new(&SPEC, dsp);
+    baseline::report(instrument, "Violin Solo", &[69, 71]);
+    baseline::report(instrument, "Quartet Desk", &[43, 50, 57]);
 }

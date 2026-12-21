@@ -721,3 +721,24 @@ time after the memory probe; the memory figures did not change.)
 Reading: loading twelve devices adds about 0.15 s to the start and about 47 MiB (Surf is a third of that and the slowest to load at 55 ms), which is acceptable without loading bundles lazily. The cold scan runs once per
 install or bundle change; the warm figure is what every later start pays. The numbers are Linux x86_64 only; macOS
 and Windows run the same measurement from their packages (`--startup-memory`) and are not recorded here yet.
+
+## Modelling device comparisons
+
+Use the same machine, toolchain, build profile and test code on both revisions. Give separate
+checkouts separate target directories. Run one device at a time on an idle machine, for example
+
+```bash
+cargo test --release -p komponist-pipe --lib dsp_baseline -- --ignored --nocapture --test-threads=1
+```
+
+The same filter runs the instrument cases for Quartett, Forte, Kessel, Wind and Pixel. Hall uses a
+stereo impulse and checks its wet tail. Each case covers 44.1, 48, 88.2, 96 and 192 kHz. Verify
+that a test actually ran. Compare the output from the word `audio` onward for each channel,
+including latency, peak, RMS and the sample-bit digest. Hashes are local diagnostics and can
+change with the compiler or math backend. Keep the existing preset tests as portable checks.
+
+For instruments the `timing` lines give median nanoseconds per output frame over five renders
+after warm-up. They exclude activation and measurement of the resulting audio. Repeat paired
+runs when a case slows by more than 3%. Investigate repeatable changes per preset and rate even
+when the device-wide median is stable. Run the normal debug tests as well, since release builds
+disable allocator guards.
