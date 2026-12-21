@@ -683,6 +683,40 @@ The timer waits themselves were outside the measured intervals. Direct DSP also 
 the cost of hosting. These measurements cannot distinguish core placement, clock speed, cache effects
 or preemption, or establish performance on a real audio device. Keep pacing consistent in comparisons.
 
+### Scheduling the same twelve-string workload
+
+Run the standalone example on an idle machine as the normal user. It opens no audio or MIDI devices.
+It uses the same direct DSP pattern as the Twelve control above. The CSV records denied scheduling
+requests as skipped cases. On Linux the realtime case requests SCHED_FIFO priority 80 for its thread.
+Do not elevate the whole program to collect a missing case.
+
+```sh
+cargo run --release --locked -p komponist-pick --example pick_scheduling > scheduling.csv
+```
+
+Each mode starts a fresh thread and synth in three rotated rounds. After one warm-up bar, two bars
+per round give 1,800 measured blocks per mode. The example checks the stereo checksum within a run.
+Wake delay measures time from scheduled start to actual start. DSP time covers rendering and events.
+Finish time includes wake delay and work interval management, measured from the scheduled start.
+All durations are elapsed nanoseconds in the CSV. A finish beyond 5.33 ms misses the block deadline.
+
+On the M1 Pro above (microseconds, pooled medians and 99th percentiles):
+
+| Mode | Wake median | DSP median | DSP p99 | Finish p99 |
+|---|---:|---:|---:|---:|
+| Continuous | — | 72.1 | 122.7 | 122.7 |
+| Timer (ordinary thread) | 1005.9 | 316.2 | 976.5 | 2514.4 |
+| Realtime (Mach time constraint) | 17.3 | 301.7 | 570.3 | 595.7 |
+| Workgroup (realtime plus audio work interval) | 6.0 | 80.3 | 144.7 | 165.4 |
+| Mach (workgroup plus mach_wait_until) | 5.5 | 82.2 | 147.3 | 167.4 |
+
+Timer, Realtime and Workgroup use the same timed park as the null backend. The time constraint alone
+reduced wake delay. Adding the audio work interval brought median rendering close to continuous
+processing. Switching the wait primitive had little additional effect. All paced blocks finished on
+time. These are isolated scheduling measurements. The null backend uses an ordinary timer thread,
+and the example creates its own work interval independently of the CoreAudio device workgroup.
+Compare changes between modes on each machine before comparing absolute times across CPUs.
+
 ## Bundled devices (#197, #295)
 
 The sixteen shipped devices are CLAP bundles that komponist loads in-process (D11); the bridge hosts
