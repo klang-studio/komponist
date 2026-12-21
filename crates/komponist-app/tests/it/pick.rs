@@ -1,4 +1,4 @@
-//! Exercise the acoustic panel through the staged CLAP in both languages.
+//! Exercise the three instrument models through the staged CLAP in both languages.
 use crate::common::{shipped_plugin, ui::harness, wait_for_layout};
 use komponist_app::actions::{DropTarget, SelectMode, SelectionChange};
 use komponist_app::ui_state::DockTab;
@@ -7,7 +7,7 @@ use komponist_i18n::Lang;
 use komponist_model::Project;
 const PLUGIN: &str = "org.klang-studio.komponist.pick";
 #[test]
-fn acoustic_panel() {
+fn instrument_panel() {
     for lang in Lang::ALL {
         let mut app = App::headless(Project::new("Pick")).with_lang(lang);
         let Some(plugin) = shipped_plugin(app.engine().host(), PLUGIN) else {
@@ -30,10 +30,11 @@ fn acoustic_panel() {
         app.dispatch(Action::Ui(UiAction::SetDockTab(DockTab::Devices)));
         wait_for_layout(&mut app, device);
         let layout = app.engine().host().native_layout(device).unwrap();
-        assert_eq!(layout.param_groups().len(), 3);
+        assert_eq!(layout.param_groups().len(), 4);
         let mut h = harness(crate::snapshot_region::with_open_macros(app));
         h.run_steps(8);
-        for page in 0..2 {
+        for page in 0..3 {
+            crate::common::set_authored_param(h.state_mut(), device, "model", [0., 2., 1.][page]);
             h.state_mut()
                 .dispatch(Action::Ui(UiAction::SetDevicePage { device, page }));
             h.run_steps(12);

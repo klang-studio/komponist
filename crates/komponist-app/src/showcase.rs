@@ -29,6 +29,7 @@
 //! | Cello | see `quartett` | Quartett duo, plucked answers and an endless bow with portamento in bars 5–8 |
 //! | Tonewheel | see `pipe` | gospel offbeats with stepped rotor and expression automation |
 //! | Chapel | see `pipe` | a sustained pipe-organ answer in bars 11–12 |
+//! | Funk, Fret Bass | see `pick` | Pick, clean chords and finger bass in bars 13–14 |
 //! | Steel | see `pick` | Pick, an open low E and strummed offbeats in bars 1–2 |
 //! | Hall | 0 dB | effect bus: Hall („Large Hall“), fed by the sends of Lead and Pad |
 //! | Master | 0 dB | Limiter (ceiling −0.3 dB) |

@@ -108,10 +108,10 @@ fn check_device_catalog(project: &Project, host: &dyn DeviceHost) {
         assert!(device.state.is_some() || device_id_is(device, "sampler"));
     }
     // Drums 2, Bass 3, Lead 3, Pad 2, Keys 2, Arp 4, sampler demos 2, surf 1, Pixel 1, Forte and
-    // Upright 2, Reverb bus 1, master 1, Kessel 1, Cello 1, Wind 3, Pipe 2, Pick 1.
+    // Upright 2, Reverb bus 1, master 1, Kessel 1, Cello 1, Wind 3, Pipe 2, Pick 3.
     assert_eq!(
         count,
-        2 + 3 + 3 + 2 + 2 + 4 + 2 + 1 + 1 + 2 + 1 + 1 + 1 + 1 + 3 + 2 + 1
+        2 + 3 + 3 + 2 + 2 + 4 + 2 + 1 + 1 + 2 + 1 + 1 + 1 + 1 + 3 + 2 + 3
     );
     // Packaging acceptance: the demo uses every shipped device.
     let slugs: std::collections::BTreeSet<_> = all_devices(project)
@@ -168,6 +168,14 @@ fn check_factory_presets(project: &Project, host: &dyn DeviceHost, factory: &Plu
         (
             komponist_app::showcase::pick::TRACK,
             &[(0, komponist_app::showcase::pick::PRESET)],
+        ),
+        (
+            komponist_app::showcase::pick::FUNK,
+            &[(0, komponist_app::showcase::pick::CLEAN)],
+        ),
+        (
+            komponist_app::showcase::pick::BASS,
+            &[(0, komponist_app::showcase::pick::FINGER)],
         ),
         ("Chip", &[(0, "Chip Chord")]),
         (pipe::TONEWHEEL_TRACK, &[(0, pipe::TONEWHEEL_PRESET)]),
@@ -290,6 +298,8 @@ fn check_song(showcase: &Project) {
                         | komponist_app::showcase::forte::UPRIGHT_TRACK
                         | komponist_app::showcase::quartett::TRACK
                         | komponist_app::showcase::pick::TRACK
+                        | komponist_app::showcase::pick::FUNK
+                        | komponist_app::showcase::pick::BASS
                         | komponist_app::showcase::wind::TRACK
                         | komponist_app::showcase::wind::FLUTE
                         | komponist_app::showcase::wind::BRASS
@@ -300,7 +310,7 @@ fn check_song(showcase: &Project) {
         })
         .collect();
     assert_eq!(songs.len(), fixture.tracks.len());
-    assert_eq!(showcase.tracks.len(), fixture.tracks.len() + 19);
+    assert_eq!(showcase.tracks.len(), fixture.tracks.len() + 21);
     for (i, (a, b)) in songs.iter().zip(&fixture.tracks).enumerate() {
         assert_eq!(
             (&a.name, a.hue, a.channel.pan),
