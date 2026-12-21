@@ -604,6 +604,40 @@ mean callback time with and without 512 bent parameter mappings, changing every 
 block. Program preparation and retirement run outside the measurement. This measures the
 block-rate fan-out. Timeline ramps may emit several values per block and are covered by #76.
 
+## Pick (#617)
+
+Build the shipped CLAPs and run the test with the null audio backend. No audio or MIDI hardware is needed.
+
+```sh
+scripts/build-test-plugins.sh
+KOMPONIST_REQUIRE_FIXTURES=1 cargo test --release --locked -p komponist-app --test engine_perf \
+    pick::engine_cpu_pick -- --exact --ignored --nocapture --test-threads=1
+```
+
+Each case plays a one-bar loop at 150 BPM on one callback thread with no workers, at 48 kHz and 256 frames.
+Steel and Twelve alternate six-note Em and G eighths with a zero chord window and automatic stroke direction.
+Lead runs sixteenths through a humbucker, the 4× oversampled Lead amp and the 4×12 cabinet. Bass plays
+eighths down to B0 on the amplified five-string model. Before timing, the test checks the loaded controls,
+matches every scheduled pitch against live frets and course levels during the note, and requires track output.
+It then lets the display subscription expire. A silent or incomplete workload fails before reporting CPU load.
+
+Apple M1 Pro, macOS 27.2.1, Rust 1.100.0, release build. Three runs of 10 seconds per case. Load is the
+median of the three run medians of smoothed callback load sampled every 100 ms. It includes engine overhead.
+The range shows the lowest and highest run medians. Setup and activation are medians in milliseconds.
+
+| Workload | Notes checked per run | Target | Load | Range | Activation | Total setup |
+|---|---:|---:|---:|---:|---:|---:|
+| Steel Strummer | 48 | <1% | 2.38% | 1.51–5.59% | 6.85 | 20.66 |
+| Twelve-String Jangle | 48 | <1.5% | 8.56% | 2.65–8.84% | 6.29 | 13.62 |
+| Singing Lead | 16 | <2% | 4.52% | 2.02–5.10% | 6.56 | 13.56 |
+| Finger Bass | 8 | <1.5% | 4.31% | 1.79–5.05% | 5.73 | 12.67 |
+
+All four cases exceeded their load targets. Twelve had one callback overrun in the first run and three
+in the third. The null backend reported six xruns for Twelve and one for Lead across the three runs.
+These timing figures are diagnostic and vary with scheduling. Activation alone stayed below 10 ms.
+Including preset preparation exceeded the 10 ms setup target in all cases. Steel runs first and includes
+the first library load. Setup excludes project editing and engine startup.
+
 ## Bundled devices (#197, #295)
 
 The sixteen shipped devices are CLAP bundles that komponist loads in-process (D11); the bridge hosts
