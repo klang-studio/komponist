@@ -11,6 +11,7 @@
 //! integrates them to a displacement.
 
 use crate::dsp::*;
+use klang_dsp::interpolation::lagrange3_weights;
 const MAX_AP: usize = 8;
 const MAX_EXC: usize = 4;
 /// Phase delay (samples) of the first-order allpass (c + z⁻¹)/(1 + c z⁻¹) at angular frequency w.
@@ -28,22 +29,9 @@ pub fn loss_mag(g: f64, a: f64, w: f64) -> f64 {
     let (re, im) = (1.0 + a * w.cos(), -a * w.sin());
     g * (1.0 + a) / (re * re + im * im).sqrt()
 }
-/// Lagrange-3 coefficients for the points −1, 0, 1, 2 at fraction f.
-#[inline]
-pub fn lagrange(f: f32) -> [f32; 4] {
-    let fm1 = f - 1.0;
-    let fm2 = f - 2.0;
-    let fp1 = f + 1.0;
-    [
-        -f * fm1 * fm2 * (1.0 / 6.0),
-        fp1 * fm1 * fm2 * 0.5,
-        -fp1 * f * fm2 * 0.5,
-        fp1 * f * fm1 * (1.0 / 6.0),
-    ]
-}
 /// Phase delay and magnitude of the Lagrange read at fraction f (relative to the point 0).
 pub fn lagrange_resp(f: f64, w: f64) -> (f64, f64) {
-    let c = lagrange(f as f32);
+    let c = lagrange3_weights(f as f32);
     let (mut re, mut im) = (0.0, 0.0);
     for (k, &v) in c.iter().enumerate() {
         let t = (k as f64) - 1.0;
@@ -237,7 +225,7 @@ impl Pol {
             let r = d - 1.0;
             let i = r as usize;
             let f = r - i as f32;
-            let c = lagrange(f);
+            let c = lagrange3_weights(f);
             c[0] * self.ago(i - 1)
                 + c[1] * self.ago(i)
                 + c[2] * self.ago(i + 1)

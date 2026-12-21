@@ -7,6 +7,19 @@
 
 use komponist_device_dsp::eq_curve::Coefs;
 
+/// Equal temperament with a tunable A4, using the host powf implementation.
+#[inline]
+pub fn tuned_hz(note: f32, a4: f32) -> f32 {
+    a4 * 2.0_f32.powf((note - 69.0) / 12.0)
+}
+
+/// Native powf with division before exponentiation for calibrated models.
+/// Multiplication by a rounded reciprocal can change the last bit.
+#[inline]
+pub fn amplitude_from_db(db: f32) -> f32 {
+    10.0_f32.powf(db / 20.0)
+}
+
 /// Samples between two control updates (parameter smoothing, coefficient recomputation). The
 /// counter runs across calls, so the output does not depend on how the host splits blocks.
 pub const CONTROL: usize = 32;
@@ -361,6 +374,14 @@ impl Df1 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tuning_and_amplitude() {
+        assert_eq!(tuned_hz(69., 442.), 442.);
+        assert_eq!(tuned_hz(57., 442.), 221.);
+        assert_eq!(amplitude_from_db(0.), 1.);
+        assert_eq!(amplitude_from_db(20.), 10.);
+    }
 
     #[test]
     fn sliding_min_matches_brute_force() {
