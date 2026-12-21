@@ -234,3 +234,13 @@ const DRY: [(&str, f64); 3] = [
     ("kit_overheads", -24.0),
     ("kit_resonance", 0.0),
 ];
+
+#[test]
+#[ignore = "same-machine DSP comparison"]
+fn dsp_baseline() {
+    use komponist_device_core::testing::{Effect, baseline};
+    let device = Effect::new(&crate::SPEC, crate::dsp);
+    baseline::report(device, "Studio", &[36, 38, 42, 49]);
+    baseline::report(device, "Circuit", &[36, 38, 46]);
+    baseline::report(device, "Digital", &[36, 38, 45, 51]);
+}
