@@ -29,6 +29,7 @@ fn text(key: &str) -> Text {
         "fm" => Lang::kessel_canvas_fm,
         "part-menu" => Lang::kessel_canvas_part,
         "strike" => Lang::kessel_canvas_strike,
+        "spread" => Lang::param_kessel_spread,
         "hit" => Lang::kessel_canvas_hit,
         "rimshot" => Lang::label_kessel_rimshot,
         "crossstick" => Lang::label_kessel_cross_stick,
@@ -39,6 +40,7 @@ fn text(key: &str) -> Text {
         "pedal" => Lang::label_kessel_pedal,
         "bow" => Lang::kessel_canvas_plate,
         "bell" => Lang::label_kessel_bell,
+        "brightness" => Lang::param_kessel_brightness,
         "beater" => Lang::param_kessel_beater,
         "head" => Lang::kessel_canvas_head,
         "shell" => Lang::kessel_canvas_shell,
@@ -100,6 +102,7 @@ fn canvas(key: &str) -> Canvas {
             "short-rim",
             "short-crossstick",
             "clap",
+            "spread",
             "stick",
             "head",
             "shell",
@@ -115,9 +118,7 @@ fn canvas(key: &str) -> Canvas {
             "output",
         ],
         "toms" => &[
-            "tom1",
-            "tom2",
-            "tom3",
+            "noise",
             "stick",
             "head",
             "shell",
@@ -158,7 +159,7 @@ fn canvas(key: &str) -> Canvas {
             "output",
         ],
         "crash" => &[
-            "bell",
+            "brightness",
             "stick",
             "plate",
             "oscillators",
@@ -339,7 +340,7 @@ fn groups(drum: Drum) -> ModelGroups {
             &[
                 ("stick", &["attack"]),
                 ("plate", &["decay"]),
-                ("bell", &["bright"]),
+                ("brightness", &["bright"]),
             ],
             &[
                 ("oscillators", &["analog_spread"]),
@@ -475,15 +476,37 @@ pub(in crate::view) fn layout(
                 *divider += cols;
             }
             if page == 4 {
+                // Keep the template selector beside the controls it binds. The model
+                // switch lives on the canvas, leaving room for the longer detail names.
                 spec.cells.remove(0);
-                let pick = choice(
-                    panel,
-                    Drum::Toms.detail(),
-                    Lang::page_kessel_toms,
-                    &["stick", "head", "shell"],
+                let tom = &mut spec.cells[0];
+                tom.col = cols;
+                tom.cols = metrics::TOM_COLUMNS;
+                let detail = Drum::Toms.detail();
+                let options = [
+                    ["stick", "head", "shell"],
+                    ["noise", "resonator", "pitch"],
+                    ["modulator", "carrier", "pitch"],
+                ];
+                let pick = choice(panel, detail, Lang::kessel_canvas_detail, &options[0]);
+                panel.option_variants.insert(
+                    ParamId::new(detail),
+                    (
+                        ParamId::new("toms_model"),
+                        options
+                            .into_iter()
+                            .map(|keys| keys.map(label).to_vec())
+                            .collect(),
+                    ),
                 );
-                spec.cells
-                    .push(Cell::half(cols, 0, 3, Half::Top, WidgetKind::Segment, pick));
+                spec.cells.push(Cell::half(
+                    cols + metrics::TOM_COLUMNS,
+                    0,
+                    spec.cols - cols - metrics::TOM_COLUMNS,
+                    Half::Top,
+                    WidgetKind::Segment,
+                    pick,
+                ));
             }
         } else {
             let drum = Drum::ALL[page - 1];

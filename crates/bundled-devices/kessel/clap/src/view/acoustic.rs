@@ -2,6 +2,8 @@
 
 use super::*;
 
+mod metal;
+
 pub(super) fn kit(p: &mut Painter, values: &Values<'_>) {
     let area = [93.0, 10.0, 292.0, 180.0];
     let border = Style {
@@ -88,128 +90,173 @@ pub(super) fn part(p: &mut Painter, v: &Values<'_>, voice: Voice) {
     } else if matches!(drum, Drum::Kick | Drum::Snare | Drum::Toms) {
         shell(p, v, drum, prefix, energy, key);
     } else {
-        metal(p, v, drum, prefix, energy, key);
+        metal::draw(p, v, voice);
     }
 }
 
 fn shell(p: &mut Painter, v: &Values<'_>, drum: Drum, prefix: &str, energy: &str, note: u8) {
+    use metrics::shell::*;
     let kick = drum == Drum::Kick;
     let [x, y, w, h] = match drum {
-        Drum::Kick => [161.0, 56.0, 206.0, 104.0],
-        Drum::Snare => [107.0, 88.0, 263.0, 49.0],
-        _ => [139.0, 67.0, 209.0, 90.0],
+        Drum::Kick => KICK,
+        Drum::Snare => SNARE,
+        _ => TOM,
     };
-    box_at(
-        p,
-        [x, y, w, h],
-        outlined(role("surface.2"), role("text.3"), 1.0),
-    );
-    for offset in [0.0, h] {
-        p.line([x, y + offset], [x + w, y + offset], role("text.2"), 2.0);
-    }
-    for i in 1..=5 {
-        let lug = x + w * i as f32 / 6.0;
+    let right = x + w;
+    let bottom = y + h;
+    let selected_part = |index| Group::default().when(selected(drum.detail(), index));
+    let frame = |p: &mut Painter, color: Paint| {
+        for edge in [y, bottom] {
+            p.line([x, edge], [right, edge], color.clone(), RIM_WIDTH);
+        }
+    };
+    box_at(p, [x, y, w, h], Style::fill(role("surface.2")));
+    frame(p, role("text.3"));
+    p.group(selected_part(2), |p| frame(p, ink()));
+    let [lw, lh] = LUG;
+    let lug = |p: &mut Painter, center: Point, width: f32, height: f32| {
         box_at(
             p,
-            [lug - 3.0, y + 5.0, 6.0, h - 10.0],
-            outlined(role("surface.3"), role("surface.4"), 1.0),
+            [
+                center[0] - width * 0.5,
+                center[1] - height * 0.5,
+                width,
+                height,
+            ],
+            outlined(role("surface.3"), role("text.3"), OUTLINE),
         );
-    }
-    if drum == Drum::Snare {
-        let wire: Vec<_> = (0..=48)
-            .map(|i| {
-                [
-                    x + 8.0 + (w - 16.0) * i as f32 / 48.0,
-                    y + h + 5.0 + (i % 2) as f32 * 3.0,
-                ]
-            })
-            .collect();
-        p.path(wire, role("text.2"), 1.0);
-    }
-    let head = if kick {
-        [x, y + h * 0.5]
-    } else {
-        [x + w * 0.4, y]
     };
-    let rest = if kick {
-        [head[0] - 34.0, head[1] + 35.0]
-    } else {
-        [head[0] + 142.0, head[1] - 38.0]
-    };
-    p.line(head, rest, role("text.2"), 3.0);
-    // The short travel at a strike is painted separately, so reduced motion rests at the pose.
-    glow(p, energy, |p| {
-        p.line([head[0], head[1] + 4.0], rest, ink(), 3.0)
-    });
-    glow(p, energy, |p| {
+    for edge in [x, right] {
+        for rim in [y, bottom] {
+            lug(p, [edge, rim], lw, lh);
+        }
+    }
+    let param = format!("{prefix}_strike");
+    let (start, travel, labels) = if kick {
+        for edge in [y, bottom] {
+            for i in 1..4 {
+                lug(p, [x + w * i as f32 / 4.0, edge], lh, lw);
+            }
+        }
+        let mid = y + h * 0.5;
+        let port = match v.get("kick_reso_head") as u8 {
+            0 => 0.0,
+            1 => h * 0.14,
+            _ => h * 0.5,
+        };
+        if port < h * 0.5 {
+            p.line([right, y], [right, mid - port], role("text.2"), RIM_WIDTH);
+            p.line(
+                [right, mid + port],
+                [right, bottom],
+                role("text.2"),
+                RIM_WIDTH,
+            );
+        }
+        let pad = (lh + lw * v.norm("kick_damping")) * 0.5;
+        p.ellipse(
+            [x + w * 0.32, bottom - pad],
+            [w * 0.19, pad],
+            outlined(role("surface.3"), role("text.3"), OUTLINE),
+        );
+        let [near, far] = MIC_RANGE;
+        let mic = near + (far - near) * v.norm("kick_mic");
+        p.line([mic, mid], [mic, bottom], role("text.3"), OUTLINE);
+        lug(p, [mic, mid], lh * 2.0, lw);
         p.line(
-            if kick { [x, y] } else { head },
-            if kick { [x, y + h] } else { [x + w, y] },
-            ink(),
-            2.0,
+            [mic - lw, mid - lw * 0.5],
+            [mic - lw, mid + lw * 0.5],
+            role("text.2"),
+            OUTLINE,
         );
-        p.circle(head, 11.0, Style::stroke(ink(), 1.0));
-    });
-    let groups = if kick {
-        ["beater", "head", "shell"]
+        // From the centre towards the upper rim, matching the membrane's strike radius.
+        ([x, mid - h * 0.025], [0.0, -h * 0.275], KICK_LABELS)
     } else {
-        ["stick", "head", "shell"]
+        for i in 1..=5 {
+            lug(p, [x + w * i as f32 / 6.0, y + h * 0.5], lw, h - 2.0 * lh);
+        }
+        for edge in [x, right] {
+            p.line(
+                [edge, y + lh * 0.5],
+                [edge, bottom - lh * 0.5],
+                role("text.3"),
+                OUTLINE,
+            );
+        }
+        if drum == Drum::Snare {
+            let wires = v.norm("snare_wires");
+            let wire = (0..=48)
+                .map(|i| {
+                    [
+                        x + lw + (w - 2.0 * lw) * i as f32 / 48.0,
+                        bottom + lw + (i % 2) as f32 * lw * 0.5,
+                    ]
+                })
+                .collect();
+            p.path(wire, role("text.2").opacity(wires), OUTLINE);
+        }
+        ([x + w * 0.475, y], [-w * 0.325, 0.0], DRUM_LABELS)
     };
-    for (index, (key, at)) in groups
-        .into_iter()
-        .zip([[85.0, 62.0], [219.0, 45.0], [394.0, 117.0]])
-        .enumerate()
-    {
-        detail(p, drum.detail(), key, at, index, note);
+    let strike = v.norm(&param);
+    let hit = [start[0] + strike * travel[0], start[1] + strike * travel[1]];
+    let head = |p: &mut Painter, color: Paint| {
+        p.line(
+            [x, y],
+            if kick { [x, bottom] } else { [right, y] },
+            color,
+            RIM_WIDTH,
+        );
+    };
+    head(p, role("text.2"));
+    p.group(selected_part(1), |p| head(p, ink()));
+    let tool = |p: &mut Painter, color: Paint| {
+        if kick {
+            let center = [x - BEATER_GAP, hit[1]];
+            p.line(PIVOT, center, color.clone(), RIM_WIDTH);
+            p.circle(
+                center,
+                BEATER_RADIUS,
+                outlined(role("surface.3"), color, RIM_WIDTH),
+            );
+        } else {
+            let tip = [hit[0] + lw, hit[1] - lw];
+            p.line(tip, STICK_END, color.clone(), STICK_WIDTH);
+            p.circle(tip, STICK_WIDTH, Style::fill(color));
+        }
+    };
+    if kick {
+        p.line(
+            [PIVOT[0] - 4.0 * lh, PIVOT[1] + lw],
+            PIVOT,
+            role("text.2"),
+            RIM_WIDTH,
+        );
+        p.circle(PIVOT, STICK_WIDTH, Style::fill(role("text.2")));
     }
-    handle(p, v, &format!("{prefix}_strike"), [x + 13.0, y], note);
-}
-
-fn metal(p: &mut Painter, v: &Values<'_>, drum: Drum, prefix: &str, energy: &str, note: u8) {
-    let hats = drum == Drum::Hats;
-    let y = 110.0;
-    let profile = vec![
-        [76.0, y + 18.0],
-        [204.0, y + 3.0],
-        [217.0, y - 9.0],
-        [231.0, y - 12.0],
-        [246.0, y - 8.0],
-        [258.0, y + 3.0],
-        [402.0, y + 18.0],
-    ];
-    p.line([236.0, 73.0], [236.0, 174.0], role("text.3"), 1.5);
-    p.path(profile.clone(), role("text.2"), 2.0);
-    if hats {
-        let lower: Vec<_> = profile.iter().map(|[x, y]| [*x, y + 6.0]).collect();
-        p.path(lower, role("text.3"), 1.5);
-        let opening = Value::Live(komponist_device_sdk::display::Live {
-            map: Some([0.0, -12.0]),
-            ..live("opening")
-        });
-        p.group(Group::default().translate(0.0, opening), |p| {
-            p.path(profile.clone(), role("text.2"), 1.5)
-        });
-        p.line([209.0, 174.0], [264.0, 174.0], role("text.3"), 2.0);
+    // Swing about the pedal hinge or the drummer's grip, leaving the hit target fixed.
+    let (pivot, angle) = if kick {
+        let reach = BEATER_GAP - BEATER_RADIUS;
+        (PIVOT, reach.atan2(PIVOT[1] - hit[1]).to_degrees())
+    } else {
+        (STICK_END, -lw.atan2(STICK_END[0] - hit[0]).to_degrees())
+    };
+    let swing = Value::Live(komponist_device_sdk::display::Live {
+        map: Some([0.0, angle]),
+        ..live(energy)
+    });
+    p.group(Group::default().rotate(pivot, swing), |p| {
+        tool(p, role("text.2"));
+        p.group(selected_part(0), |p| tool(p, ink()));
+    });
+    glow(p, energy, |p| {
+        head(p, ink());
+        p.circle(hit, HIT_RADIUS, Style::stroke(ink(), OUTLINE));
+    });
+    let groups = [if kick { "beater" } else { "stick" }, "head", "shell"];
+    for (index, (key, at)) in groups.into_iter().zip(labels).enumerate() {
+        detail(p, drum, key, at, index, note);
     }
-    glow(p, energy, |p| p.path(profile, ink(), 2.5));
-    p.line([321.0, y - 4.0], [430.0, 60.0], role("text.2"), 3.0);
-    detail(p, drum.detail(), "stick", [375.0, 65.0], 0, note);
-    detail(p, drum.detail(), "plate", [132.0, 91.0], 1, note);
-    detail(
-        p,
-        drum.detail(),
-        if hats { "opening" } else { "bell" },
-        [287.0, 77.0],
-        2,
-        note,
-    );
-    handle(
-        p,
-        v,
-        &format!("{prefix}_{}", if hats { "opening" } else { "decay" }),
-        [269.0, y + 14.0],
-        note,
-    );
+    axis_handle(p, v, &param, start, travel, note);
 }
 
 fn hands(p: &mut Painter, v: &Values<'_>, energy: &str, note: u8) {
@@ -247,7 +294,7 @@ fn hands(p: &mut Painter, v: &Values<'_>, energy: &str, note: u8) {
             ..Style::stroke(role("text.3"), 1.0)
         },
     );
-    detail(p, Drum::Snare.detail(), "clap", [233.0, 91.0], 3, note);
+    detail(p, Drum::Snare, "clap", [233.0, 91.0], 3, note);
     p.line([180.0, 151.0], [332.0, 151.0], role("text.3"), 1.0);
     let spread = v.norm("clap_spread");
     for i in 0..4 {
@@ -257,11 +304,34 @@ fn hands(p: &mut Painter, v: &Values<'_>, energy: &str, note: u8) {
     handle(p, v, "clap_spread", [188.0, 151.0], note);
 }
 
-fn detail(p: &mut Painter, selector: &str, key: &str, [x, y]: Point, index: usize, note: u8) {
-    let rect = [x - 36.0, y - 10.0, 72.0, 20.0];
+fn detail(p: &mut Painter, drum: Drum, key: &str, [x, y]: Point, index: usize, note: u8) {
+    let selector = drum.detail();
+    let clap = note == 39;
+    let [w, h] = if key == "head" {
+        [metrics::shell::HEAD_WIDTH, metrics::shell::LABEL_SIZE[1]]
+    } else if key == "brightness" {
+        [
+            metrics::metal::BRIGHTNESS_WIDTH,
+            metrics::shell::LABEL_SIZE[1],
+        ]
+    } else if clap {
+        [72.0, 20.0]
+    } else {
+        metrics::shell::LABEL_SIZE
+    };
+    let rect = [x - w * 0.5, y - h * 0.5, w, h];
     let on = selected(selector, index);
     p.group(Group::default().when(on.clone()), |p| {
-        button(p, key, rect, true)
+        if !clap {
+            box_at(
+                p,
+                rect,
+                outlined(role("surface.2"), ink(), metrics::shell::OUTLINE),
+            );
+            label(p, [x, y], key, ink());
+        } else {
+            button(p, key, rect, true)
+        }
     });
     p.group(Group::default().when(Condition::Not(Box::new(on))), |p| {
         button(p, key, rect, false)

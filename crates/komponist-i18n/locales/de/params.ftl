@@ -1847,6 +1847,7 @@ pipe-acc-card-response = Anspr.
 kessel-canvas-acoustic = Akustisch
 kessel-canvas-analog = Analog
 kessel-canvas-fm = FM
+kessel-canvas-detail = Detail
 kessel-canvas-part = Teil laden
 kessel-canvas-strike = Anschlagen
 kessel-canvas-hit = Schlag

@@ -301,7 +301,7 @@ fn toolbar(p: &mut Painter, drum: Drum, values: &Values<'_>, model: u8) {
     let y = metrics::TOOLBAR_TOP;
     let h = metrics::TOOLBAR_HEIGHT;
     let (selector, variants) = drum.variants();
-    if variants.len() > 1 {
+    if variants.len() > 1 && drum != Drum::Toms {
         for (index, &(label, _)) in variants.iter().enumerate() {
             let rect = [36.0 + index as f32 * 60.0, y, 58.0, h];
             let short = match label {
@@ -352,8 +352,38 @@ fn toolbar(p: &mut Painter, drum: Drum, values: &Values<'_>, model: u8) {
 }
 
 fn handle(p: &mut Painter, values: &Values<'_>, param: &str, first: Point, key: u8) {
-    let x = first[0] + values.norm(param) * metrics::POINT_TRAVEL;
-    let y = first[1];
+    drag_point(p, values, param, first, metrics::POINT_TRAVEL, key);
+}
+
+fn drag_point(
+    p: &mut Painter,
+    values: &Values<'_>,
+    param: &str,
+    first: Point,
+    travel: f32,
+    key: u8,
+) {
+    axis_handle(p, values, param, first, [travel, 0.0], key);
+}
+
+/// The visible point and pointer sensitivity share the same signed travel.
+fn axis_handle(
+    p: &mut Painter,
+    values: &Values<'_>,
+    param: &str,
+    first: Point,
+    travel: Point,
+    key: u8,
+) {
+    let position = values.norm(param);
+    let x = first[0] + position * travel[0];
+    let y = first[1] + position * travel[1];
+    let axis = |distance: f32| {
+        (distance != 0.0).then(|| Axis {
+            param_id: values.wire(param),
+            per_unit: distance.recip(),
+        })
+    };
     let r = metrics::POINT_HIT;
     p.circle([x, y], metrics::POINT_RADIUS, Style::fill(role("text.1")));
     p.target(
@@ -361,11 +391,8 @@ fn handle(p: &mut Painter, values: &Values<'_>, param: &str, first: Point, key: 
         corners([x - r, y - r, 2.0 * r, 2.0 * r]),
         param,
         Action::Drag {
-            x: Some(Axis {
-                param_id: values.wire(param),
-                per_unit: 1.0 / metrics::POINT_TRAVEL,
-            }),
-            y: None,
+            x: axis(travel[0]),
+            y: axis(travel[1]),
         },
     );
 }
