@@ -5,6 +5,7 @@ mod body;
 mod builds;
 mod device;
 mod dsp;
+mod electric;
 mod excite;
 pub mod fretboard;
 mod guitar;
@@ -27,16 +28,34 @@ use std::sync::Arc;
 
 impl Params {
     fn defaults() -> Self {
-        let mut p = Self([0.; 192]);
+        let mut p = Self([0.; 256]);
         for (i, param) in SPEC.params().iter().enumerate() {
             p.0[device::wire(i).unwrap() as usize] = param.default as f32;
         }
         p
     }
+    fn slot(&self) -> usize {
+        match self[W::Model] as usize {
+            1 => 3,
+            2 => 4,
+            _ => self[W::Build] as usize,
+        }
+    }
+    fn scale(&self) -> f32 {
+        self.neck().scale_mm()
+    }
     fn neck(&self) -> Neck {
         use Tuning::*;
         Neck::new(
-            [Build::Classical, Build::Steel, Build::Twelve][self[W::Build] as usize],
+            [
+                Build::Classical,
+                Build::Steel,
+                Build::Twelve,
+                Build::Electric,
+                Build::Bass {
+                    five: self[W::BassBuild] > 0.,
+                },
+            ][self.slot()],
             [Standard, DropD, Dadgad, OpenG, OpenD, HalfDown][self[W::StringTuning] as usize],
             self[W::Capo] as u8,
         )
@@ -75,7 +94,7 @@ struct Address {
 struct Engine {
     p: Params,
     board: Board,
-    guitars: [Guitar; 3],
+    guitars: [Guitar; 5],
     active: usize,
     fade: u32,
     frame: u64,
@@ -94,7 +113,7 @@ impl Engine {
     fn select(&mut self, reset: bool) {
         let p = &self.p;
         let neck = p.neck();
-        let next = p[W::Build] as usize;
+        let next = p.slot();
         if reset {
             self.frame = 0;
             self.fade = 0;
@@ -122,15 +141,20 @@ impl Engine {
         self.board.settings.articulation = p.articulation();
         self.board.let_ring(self.now(), p[W::LetRing] > 0., |_| {});
     }
-    fn tick(&mut self) -> [f32; 2] {
+    fn tick(&mut self, deadline: &mut Option<u64>) -> [f32; 2] {
         let now = self.now();
         let p = &self.p;
-        if self.board.deadline().is_some_and(|t| t <= now) {
+        if deadline.is_some_and(|t| t <= now) {
             let guitar = &mut self.guitars[self.active];
             self.board.advance(now, |t| guitar.event(t, p));
+            *deadline = self.board.deadline();
         }
         self.phase = (self.phase + p[W::VibratoRate] / FS).fract();
-        let vib = (TAU * self.phase).sin();
+        let vib = if self.board.vibrato() == 0. {
+            0.
+        } else {
+            (TAU * self.phase).sin()
+        };
         let vibrato = 18.
             * self.board.vibrato()
             * if self.active == 0 {
@@ -140,7 +164,11 @@ impl Engine {
             };
         let target = bend_cents(self.board.build(), self.wheel, p[W::BendRange] as u8);
         self.bend += (target - self.bend) / 144.;
-        let pitch = (-(self.bend + vibrato) / 1200.).exp2();
+        let pitch = if self.bend == 0. && vibrato == 0. {
+            1.
+        } else {
+            (-(self.bend + vibrato) / 1200.).exp2()
+        };
         let mut out = [0.; 2];
         for (i, g) in self.guitars.iter_mut().enumerate() {
             if self.fade > 0 {
@@ -159,7 +187,11 @@ impl Engine {
         self.fade = self.fade.saturating_sub(1);
         self.frame += 1;
         self.level += 0.004 * (self.target - self.level);
-        out.map(|x| (x * 28. * self.level).tanh())
+        if out[0] == out[1] {
+            [(out[0] * 28. * self.level).tanh(); 2]
+        } else {
+            out.map(|x| (x * 28. * self.level).tanh())
+        }
     }
 }
 struct Pick {
@@ -297,7 +329,10 @@ impl Dsp for Pick {
                 }
             }
             W::Volume => e.target = undb(v),
-            W::Build | W::StringTuning | W::Capo => {
+            W::Build if e.active >= 3 => (),
+            W::BassBuild | W::Winding if e.active != 4 => (),
+            W::Capo if e.active == 4 => (),
+            W::Model | W::BassBuild | W::Winding | W::Build | W::StringTuning | W::Capo => {
                 self.len = 0;
                 self.addresses.fill(None);
                 e.select(false);
@@ -308,6 +343,7 @@ impl Dsp for Pick {
                 let g = &mut e.guitars[e.active];
                 e.board.let_ring(now, v > 0., |t| g.event(t, &e.p));
             }
+            _ if w as usize >= 192 => e.guitars[e.active].configure(&e.p, w),
             _ => e.p.configure(&mut e.board),
         }
     }
@@ -390,8 +426,10 @@ impl Dsp for Pick {
             *b += l.len() as f64 * self.tempo / (60. * self.sr as f64);
         }
         let e = &mut self.engine;
+        // Only advance can change the pending strum within this block.
+        let mut deadline = e.board.deadline();
         for (left, right) in l.iter_mut().zip(r) {
-            [*left, *right] = self.rate.next(|| e.tick());
+            [*left, *right] = self.rate.next(|| e.tick(&mut deadline));
         }
         let g = &e.guitars[e.active];
         self.tap.push(&g.motion.frame(&g.strings, e.now()));

@@ -51,22 +51,28 @@ fn range(name: &str, min: f32, max: f32) -> Condition {
         max,
     }
 }
-pub fn paint(_: &komponist_device_adapter::Parameters, display: &mut Display) {
+pub fn paint(params: &komponist_device_adapter::Parameters, display: &mut Display) {
+    let count = if params.plain_value_by_id("model") == Some(2.) {
+        4 + usize::from(params.plain_value_by_id("bass_build") == Some(1.))
+    } else {
+        6
+    };
+    let last = (count - 1) as f32;
     display.canvas("neck", |p| {
         let dim = || Paint::role("text.2");
         let ink = || Paint::role(INK);
-        let y = |c: f32| SIZE[1] as f32 * 0.5 + (2.5 - c) * GAP;
+        let y = |c: f32| SIZE[1] as f32 * 0.5 + (last * 0.5 - c) * GAP;
         let fret = |f: f32| NUT + (END - NUT) * (1. - (-f / 12.).exp2()) / 0.75;
         for i in 0..=24 {
             let x = fret(i as f32);
             p.line(
                 [x, y(0.)],
-                [x, y(5.)],
+                [x, y(last)],
                 dim().opacity(if i == 0 { 1. } else { 0.35 }),
                 HAIR,
             );
         }
-        for i in 0..6 {
+        for i in 0..count {
             let h = y(i as f32);
             p.line([NUT, h], [END, h], dim(), HAIR);
             p.group(
@@ -93,16 +99,17 @@ pub fn paint(_: &komponist_device_adapter::Parameters, display: &mut Display) {
             channel: "stroke".into(),
             history: 0,
             relative_to: None,
-            points: vec![[1., y(0.)], [6., y(5.)]],
+            points: vec![[1., y(0.)], [count as f32, y(last)]],
         };
         p.group(
             Group::default()
                 .when(range("age", 0., 0.15))
                 .translate(0., pos),
             |p| {
-                p.group(Group::default().when(range("stroke", 1., 6.)), |p| {
-                    p.circle([STROKE, 0.], DOT, Style::fill(ink()))
-                });
+                p.group(
+                    Group::default().when(range("stroke", 1., count as f32)),
+                    |p| p.circle([STROKE, 0.], DOT, Style::fill(ink())),
+                );
             },
         );
     });

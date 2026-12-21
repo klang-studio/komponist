@@ -6,7 +6,7 @@ use komponist_i18n::Lang;
 use komponist_model::{
     DeviceRole,
     params::{
-        ParamInfo, ParamKind, Unit,
+        ParamId, ParamInfo, ParamKind, Unit,
         layout::{Cell, DeviceLayout, Half, Page, WidgetKind},
     },
 };
@@ -30,8 +30,7 @@ pub static SPEC: Spec = Spec {
     cache: SpecCache::new(),
 };
 
-/// Sparse control slots. Model (0), per-channel strings (68) and the
-/// electric, bass and harp blocks (192 onwards) remain reserved.
+/// Per-channel strings (68) and the harp block (256 onwards) remain reserved.
 #[derive(Clone, Copy)]
 pub(crate) enum Wire {
     Volume = 1,
@@ -64,9 +63,27 @@ pub(crate) enum Wire {
     Buzz = 131,
     Mic = 132,
     Distance = 133,
+    Model = 0,
+    PickupSelect = 192,
+    PickupType = 193,
+    Tone = 194,
+    BassPickup = 195,
+    Winding = 196,
+    BassBuild = 197,
+    Amp = 198,
+    Gain = 199,
+    Bass = 200,
+    Mid = 201,
+    Treble = 202,
+    Cabinet = 203,
+    MicAxis = 204,
+    Output = 205,
+    Drive = 206,
+    AmpOff = 207,
+    Profile = 208,
 }
 use Wire::*;
-pub(crate) struct Params(pub [f32; 192]);
+pub(crate) struct Params(pub [f32; 256]);
 impl std::ops::Index<Wire> for Params {
     type Output = f32;
     fn index(&self, w: Wire) -> &f32 {
@@ -75,6 +92,29 @@ impl std::ops::Index<Wire> for Params {
 }
 type Entry = (Wire, &'static str, fn(Lang) -> &'static str, &'static str);
 const TABLE: &[Entry] = &[
+    (Model, "model", Lang::pick_model, "strings"),
+    (
+        PickupSelect,
+        "pickup_select",
+        Lang::pick_pickup_select,
+        "amp",
+    ),
+    (PickupType, "pickup_type", Lang::pick_pickup_type, "amp"),
+    (Tone, "tone", Lang::pick_tone, "amp"),
+    (BassPickup, "bass_pickup", Lang::pick_bass_pickup, "amp"),
+    (Winding, "winding", Lang::pick_winding, "strings"),
+    (BassBuild, "bass_build", Lang::pick_bass_build, "strings"),
+    (Amp, "amp", Lang::pick_amp, "amp"),
+    (Gain, "gain", Lang::pick_gain, "amp"),
+    (Bass, "bass", Lang::pick_bass, "amp"),
+    (Mid, "mid", Lang::pick_mid, "amp"),
+    (Treble, "treble", Lang::pick_treble, "amp"),
+    (Cabinet, "cabinet", Lang::pick_cabinet, "amp"),
+    (MicAxis, "mic_axis", Lang::pick_mic_axis, "amp"),
+    (Output, "output", Lang::pick_output, "amp"),
+    (Drive, "drive", Lang::pick_drive, "amp"),
+    (AmpOff, "amp_off", Lang::pick_amp_off, "amp"),
+    (Profile, "profile", Lang::pick_profile, "playing"),
     (Volume, "volume", Lang::pick_volume, "playing"),
     (Tuning, "tuning", Lang::pick_tuning, "strings"),
     (
@@ -137,6 +177,103 @@ fn params(t: Lang) -> Vec<ParamInfo> {
         .iter()
         .map(|&(w, id, label, _)| {
             let (kind, default, unit) = match w {
+                Model => (
+                    ParamKind::Enum(vec![
+                        Lang::pick_model_choice_0(t).into(),
+                        Lang::pick_model_choice_1(t).into(),
+                        Lang::pick_model_choice_2(t).into(),
+                    ]),
+                    0.0,
+                    Unit::None,
+                ),
+                PickupSelect => (
+                    ParamKind::Enum(vec![
+                        Lang::pick_pickup_select_choice_0(t).into(),
+                        Lang::pick_pickup_select_choice_1(t).into(),
+                        Lang::pick_pickup_select_choice_2(t).into(),
+                        Lang::pick_pickup_select_choice_3(t).into(),
+                        Lang::pick_pickup_select_choice_4(t).into(),
+                    ]),
+                    1.0,
+                    Unit::None,
+                ),
+                PickupType => (
+                    ParamKind::Enum(vec![
+                        Lang::pick_pickup_type_choice_0(t).into(),
+                        Lang::pick_pickup_type_choice_1(t).into(),
+                    ]),
+                    0.0,
+                    Unit::None,
+                ),
+                Tone => (ParamKind::lin(0., 1.), 1.0, Unit::Percent),
+                BassPickup => (
+                    ParamKind::Enum(vec![
+                        Lang::pick_bass_pickup_choice_0(t).into(),
+                        Lang::pick_bass_pickup_choice_1(t).into(),
+                        Lang::pick_bass_pickup_choice_2(t).into(),
+                    ]),
+                    1.0,
+                    Unit::None,
+                ),
+                Winding => (
+                    ParamKind::Enum(vec![
+                        Lang::pick_winding_choice_0(t).into(),
+                        Lang::pick_winding_choice_1(t).into(),
+                    ]),
+                    0.0,
+                    Unit::None,
+                ),
+                BassBuild => (
+                    ParamKind::Enum(vec![
+                        Lang::pick_bass_build_choice_0(t).into(),
+                        Lang::pick_bass_build_choice_1(t).into(),
+                    ]),
+                    0.0,
+                    Unit::None,
+                ),
+                Amp => (
+                    ParamKind::Enum(vec![
+                        Lang::pick_amp_choice_0(t).into(),
+                        Lang::pick_amp_choice_1(t).into(),
+                        Lang::pick_amp_choice_2(t).into(),
+                    ]),
+                    0.0,
+                    Unit::None,
+                ),
+                Gain => (ParamKind::lin(0., 1.), 0.45, Unit::Percent),
+                Bass => (ParamKind::lin(0., 1.), 0.5, Unit::Percent),
+                Mid => (ParamKind::lin(0., 1.), 0.5, Unit::Percent),
+                Treble => (ParamKind::lin(0., 1.), 0.5, Unit::Percent),
+                Cabinet => (
+                    ParamKind::Enum(vec![
+                        Lang::pick_cabinet_choice_0(t).into(),
+                        Lang::pick_cabinet_choice_1(t).into(),
+                        Lang::pick_cabinet_choice_2(t).into(),
+                    ]),
+                    1.0,
+                    Unit::None,
+                ),
+                MicAxis => (ParamKind::lin(0., 1.), 0.2, Unit::Percent),
+                Output => (
+                    ParamKind::Enum(vec![
+                        Lang::pick_output_choice_0(t).into(),
+                        Lang::pick_output_choice_1(t).into(),
+                        Lang::pick_output_choice_2(t).into(),
+                    ]),
+                    1.0,
+                    Unit::None,
+                ),
+                Drive => (ParamKind::lin(0., 1.), 0.4, Unit::Percent),
+                AmpOff => (ParamKind::Bool, 0.0, Unit::None),
+                Profile => (
+                    ParamKind::Enum(vec![
+                        Lang::pick_profile_choice_0(t).into(),
+                        Lang::pick_profile_choice_1(t).into(),
+                        Lang::pick_profile_choice_2(t).into(),
+                    ]),
+                    0.0,
+                    Unit::None,
+                ),
                 Volume => (ParamKind::lin(-48., 6.), -6.0, Unit::Db),
                 Tuning => (ParamKind::lin(400., 480.), 440.0, Unit::Hz),
                 Articulation => (
@@ -290,6 +427,118 @@ fn presets() -> &'static [Preset] {
                 ("distance", 0.35),
             ],
         ),
+        Preset::new(
+            "Clean Funk",
+            &[
+                ("model", 1.),
+                ("pluck", 2.),
+                ("point", 90.),
+                ("strum", 1.),
+                ("grid", 1.),
+                ("strum_time", 42.),
+                ("window", 10.),
+                ("let_ring", 0.),
+                ("tone", 0.9),
+                ("bass", 0.45),
+                ("mid", 0.55),
+                ("treble", 0.65),
+            ],
+        ),
+        Preset::new(
+            "Crunch Rhythm",
+            &[
+                ("model", 1.),
+                ("pluck", 2.),
+                ("profile", 1.),
+                ("point", 90.),
+                ("strum", 1.),
+                ("grid", 1.),
+                ("strum_time", 32.),
+                ("window", 10.),
+                ("let_ring", 0.),
+                ("pickup_select", 4.),
+                ("pickup_type", 1.),
+                ("amp", 1.),
+                ("gain", 0.65),
+                ("bass", 0.6),
+                ("treble", 0.6),
+                ("mute", 0.36),
+            ],
+        ),
+        Preset::new(
+            "Singing Lead",
+            &[
+                ("model", 1.),
+                ("pluck", 2.),
+                ("point", 90.),
+                ("strum", 0.),
+                ("let_ring", 0.),
+                ("pickup_select", 0.),
+                ("pickup_type", 1.),
+                ("tone", 0.9),
+                ("amp", 2.),
+                ("gain", 0.75),
+                ("bass", 0.55),
+                ("mid", 0.6),
+                ("treble", 0.6),
+                ("legato", 1.),
+            ],
+        ),
+        Preset::new(
+            "Direct",
+            &[
+                ("model", 1.),
+                ("pluck", 2.),
+                ("profile", 2.),
+                ("point", 90.),
+                ("strum", 0.),
+                ("let_ring", 0.),
+                ("pickup_select", 4.),
+                ("amp_off", 1.),
+            ],
+        ),
+        Preset::new(
+            "Finger Bass",
+            &[
+                ("model", 2.),
+                ("pluck", 0.),
+                ("point", 155.),
+                ("strum", 0.),
+                ("let_ring", 0.),
+                ("bend_range", 1.),
+                ("bass", 0.55),
+                ("mic_axis", 0.),
+            ],
+        ),
+        Preset::new(
+            "Plectrum Bass",
+            &[
+                ("model", 2.),
+                ("pluck", 2.),
+                ("point", 120.),
+                ("strum", 0.),
+                ("let_ring", 0.),
+                ("bend_range", 1.),
+                ("output", 2.),
+                ("bass", 0.55),
+                ("mic_axis", 0.),
+            ],
+        ),
+        Preset::new(
+            "Flatwound Soul",
+            &[
+                ("model", 2.),
+                ("pluck", 0.),
+                ("point", 155.),
+                ("strum", 0.),
+                ("let_ring", 0.),
+                ("bend_range", 1.),
+                ("winding", 1.),
+                ("bass_pickup", 1.),
+                ("bass", 0.55),
+                ("mic_axis", 0.),
+            ],
+        ),
     ];
     BANK
 }
@@ -321,6 +570,8 @@ fn layout(t: Lang) -> DeviceLayout {
                 toggle(0, 1, Top, "strum"),
                 choice(0, 1, Bottom, "direction"),
                 choice(2, 1, Top, "grid"),
+                choice(2, 1, Bottom, "profile").enabled_when(ParamId::new("model"), 1., 1.),
+                choice(0, 2, Top, "model"),
                 knob(4, 1, "window"),
                 knob(5, 1, "strum_time"),
                 knob(6, 1, "muted"),
@@ -335,17 +586,38 @@ fn layout(t: Lang) -> DeviceLayout {
             t.pick_strings(),
             vec![
                 Cell::span(2, 0, 6, 2, WidgetKind::Canvas, CellParam::None),
-                choice(0, 0, Top, "build"),
+                choice(0, 0, Top, "build").enabled_when(ParamId::new("model"), 0., 0.),
                 choice(0, 0, Bottom, "string_tuning"),
                 toggle(0, 1, Top, "open_strings"),
-                choice(0, 1, Bottom, "mic"),
+                choice(0, 1, Bottom, "mic").enabled_when(ParamId::new("model"), 0., 0.),
                 knob(0, 2, "tuning"),
-                knob(1, 2, "capo"),
+                knob(1, 2, "capo").enabled_when(ParamId::new("model"), 0., 1.),
                 knob(2, 2, "position"),
                 knob(3, 2, "age"),
                 knob(4, 2, "buzz"),
-                knob(5, 2, "resonance"),
-                knob(6, 2, "distance"),
+                knob(5, 2, "resonance").enabled_when(ParamId::new("model"), 0., 0.),
+                knob(6, 2, "distance").enabled_when(ParamId::new("model"), 0., 0.),
+            ],
+        ),
+        page(
+            t.pick_amp(),
+            vec![
+                choice(0, 0, Top, "pickup_select").enabled_when(ParamId::new("model"), 1., 1.),
+                choice(0, 0, Bottom, "pickup_type").enabled_when(ParamId::new("model"), 1., 1.),
+                choice(2, 0, Top, "amp").enabled_when(ParamId::new("model"), 1., 1.),
+                choice(2, 0, Bottom, "cabinet").enabled_when(ParamId::new("model"), 1., 1.),
+                knob(4, 0, "tone").enabled_when(ParamId::new("model"), 1., 2.),
+                knob(5, 0, "gain").enabled_when(ParamId::new("model"), 1., 1.),
+                knob(6, 0, "mic_axis").enabled_when(ParamId::new("model"), 1., 2.),
+                toggle(0, 1, Top, "amp_off").enabled_when(ParamId::new("model"), 1., 1.),
+                choice(0, 2, Top, "bass_build").enabled_when(ParamId::new("model"), 2., 2.),
+                choice(0, 2, Bottom, "winding").enabled_when(ParamId::new("model"), 2., 2.),
+                choice(2, 2, Top, "bass_pickup").enabled_when(ParamId::new("model"), 2., 2.),
+                choice(2, 2, Bottom, "output").enabled_when(ParamId::new("model"), 2., 2.),
+                knob(4, 1, "bass").enabled_when(ParamId::new("model"), 1., 2.),
+                knob(5, 1, "mid").enabled_when(ParamId::new("model"), 1., 2.),
+                knob(6, 1, "treble").enabled_when(ParamId::new("model"), 1., 2.),
+                knob(4, 2, "drive").enabled_when(ParamId::new("model"), 2., 2.),
             ],
         ),
     ])

@@ -15,6 +15,7 @@ pub struct StringVoice {
     h: Pol,
     dc: DcBlock,
     period: f32,
+    samples_per_mm: f32,
     open: (u8, u8),
     released: bool,
     fixed: [f32; 2],
@@ -37,6 +38,7 @@ impl StringVoice {
             h: Pol::new(1024),
             dc: DcBlock::new(5.),
             period: 0.,
+            samples_per_mm: 0.,
             open: (0, 0),
             released: false,
             fixed: [0.; 2],
@@ -66,6 +68,19 @@ impl StringVoice {
     pub fn standard_key(&self) -> u8 {
         self.def.key
     }
+    pub fn set_def(&mut self, def: Def) {
+        self.def = def;
+    }
+    #[inline]
+    pub fn sleeping(&self) -> bool {
+        self.v.sleeping && self.h.sleeping
+    }
+    #[inline]
+    pub fn pickup(&self, mm: f32, horizontal: f32) -> f32 {
+        let q = mm * self.samples_per_mm;
+        self.v.at_pos(q) + horizontal * self.h.at_pos(q)
+    }
+
     pub fn wound(&self) -> bool {
         self.def.wound
     }
@@ -106,11 +121,12 @@ impl StringVoice {
         self.tune(self.open.0, self.open.1, p);
     }
     pub fn release_finished(&self) -> bool {
-        self.released && self.v.sleeping && self.h.sleeping
+        self.released && self.sleeping()
     }
     // Preserve the current articulation's losses and any slide in progress.
     pub fn retune(&mut self, ratio: f32) {
         self.period *= ratio;
+        self.samples_per_mm *= ratio;
         self.slide *= ratio;
     }
     #[cfg(test)]
@@ -121,12 +137,13 @@ impl StringVoice {
         self.fret = fret;
         let f = p[Tuning] * ((key as f32 - 69. + self.def.detune * 0.01) / 12.).exp2();
         self.period = FS / f;
+        self.samples_per_mm = 0.5 * self.period * (fret as f32 / 12.).exp2() / p.scale();
         let d = self.def;
         let scale = (f * (-(fret as f32) / 12.).exp2() / 2000.).ln();
         let power = (d.decay / d.upper).ln() / scale;
         let mut decay = d.decay * (fret as f32 / 12. * power).exp2() * (1. - 0.15 * p[Age]);
         let mut upper = d.upper * (1. - 0.65 * p[Age]);
-        if p[Build] == 1. && p[Strum] > 0. {
+        if p.slot() == 1 && p[Strum] > 0. {
             decay *= 1.5;
             upper *= 1.25;
         }

@@ -1,4 +1,4 @@
-//! An open low E and short answering guitar strokes over the opening keys.
+//! Acoustic opening and an electric call and response in bars 13–14.
 use komponist_model::edits::{self, NewClip, NewClipContent, NewNote, NewTrack};
 use komponist_model::{Hue, Project, Tick};
 use std::sync::Arc;
@@ -6,15 +6,88 @@ use std::sync::Arc;
 pub const TRACK: &str = "Steel";
 pub const PRESET: &str = "Steel Strummer";
 
+pub const FUNK: &str = "Funk";
+pub const BASS: &str = "Fret Bass";
+pub const CLEAN: &str = "Clean Funk";
+pub const FINGER: &str = "Finger Bass";
+
 pub(super) fn add_track(
     project: &mut Project,
     host: &komponist_session::device_host::PluginHost,
 ) -> Result<(), String> {
-    let prepared = super::prepare_device(host, "pick", Some(PRESET), &[], &[])?;
+    // Leave gaps for the tines. The eighth-note offbeats reverse the strum.
+    add(
+        project,
+        host,
+        TRACK,
+        PRESET,
+        0,
+        (-6., -0.2),
+        &[
+            (0, 4, 91, &[40][..]),
+            (6, 2, 80, &[52, 55, 59, 64]),
+            (12, 3, 87, &[47, 52, 55, 59]),
+            (16, 3, 85, &[43, 50, 55, 59]),
+            (22, 2, 78, &[50, 55, 59, 64]),
+            (28, 2, 83, &[47, 52, 55, 59]),
+            (30, 2, 73, &[52, 55, 59, 64]),
+        ],
+    )?;
+    add(
+        project,
+        host,
+        FUNK,
+        CLEAN,
+        192,
+        (-10., 0.24),
+        &[
+            (3, 1, 87, &[55, 59, 62]),
+            (7, 1, 76, &[55, 59, 62]),
+            (11, 1, 90, &[57, 60, 64]),
+            (14, 1, 77, &[55, 59, 62]),
+            (19, 1, 85, &[53, 57, 60]),
+            (23, 1, 73, &[53, 57, 60]),
+            (27, 1, 92, &[55, 59, 62]),
+            (30, 2, 80, &[57, 60, 64]),
+        ],
+    )?;
+    add(
+        project,
+        host,
+        BASS,
+        FINGER,
+        192,
+        (-10., 0.),
+        &[
+            (0, 3, 95, &[28]),
+            (4, 2, 78, &[28]),
+            (6, 1, 84, &[31]),
+            (8, 3, 95, &[33]),
+            (12, 2, 87, &[31]),
+            (16, 3, 95, &[38]),
+            (20, 2, 76, &[38]),
+            (22, 1, 85, &[41]),
+            (24, 3, 93, &[31]),
+            (28, 2, 87, &[33]),
+        ],
+    )
+}
+
+type Stroke<'a> = (i64, i64, u8, &'a [u8]);
+fn add(
+    project: &mut Project,
+    host: &komponist_session::device_host::PluginHost,
+    name: &str,
+    preset: &str,
+    start: i64,
+    mix: (f32, f32),
+    phrase: &[Stroke<'_>],
+) -> Result<(), String> {
+    let prepared = super::prepare_device(host, "pick", Some(preset), &[], &[])?;
     let (next, track) = edits::add_track(
         project,
         NewTrack {
-            name: Some(TRACK.into()),
+            name: Some(name.into()),
             hue: Some(Hue::GREEN),
             instrument: Some(prepared.plugin.clone()),
             index: None,
@@ -23,16 +96,7 @@ pub(super) fn add_track(
     )
     .expect("showcase guitar track");
     let mut notes = Vec::new();
-    // Leave gaps for the tines. The eighth-note offbeats reverse the strum.
-    for (step, length, velocity, chord) in [
-        (0, 4, 91, &[40][..]),
-        (6, 2, 80, &[52, 55, 59, 64]),
-        (12, 3, 87, &[47, 52, 55, 59]),
-        (16, 3, 85, &[43, 50, 55, 59]),
-        (22, 2, 78, &[50, 55, 59, 64]),
-        (28, 2, 83, &[47, 52, 55, 59]),
-        (30, 2, 73, &[52, 55, 59, 64]),
-    ] {
+    for &(step, length, velocity, chord) in phrase {
         notes.extend(chord.iter().map(|&pitch| NewNote {
             start: Tick::from_steps(step),
             length: Tick::from_steps(length),
@@ -44,9 +108,9 @@ pub(super) fn add_track(
         &next,
         track,
         NewClip {
-            start: Tick::ZERO,
+            start: Tick::from_steps(start),
             length: Tick::from_steps(32),
-            name: "Steel · Offbeats".into(),
+            name: format!("{name} · {preset}"),
             content: NewClipContent::Midi {
                 notes,
                 take_name: String::new(),
@@ -55,8 +119,8 @@ pub(super) fn add_track(
     )
     .expect("showcase guitar clip");
     let t = Arc::make_mut(next.tracks.iter_mut().find(|t| t.id == track).unwrap());
-    t.channel.volume_db = -6.;
-    t.channel.pan = -0.2;
+    t.channel.volume_db = mix.0;
+    t.channel.pan = mix.1;
     let id = t.channel.devices[0].id;
     t.channel.devices[0] = Arc::new(prepared.into_device(id));
     *project = next;

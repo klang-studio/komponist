@@ -124,6 +124,123 @@ enum Mic {
     Option2,
 }
 mod view;
+#[derive(Clone, Copy, Enum, PartialEq)]
+enum Model {
+    #[id = "option_0"]
+    #[name = "Acoustic"]
+    Option0,
+    #[id = "option_1"]
+    #[name = "Electric"]
+    Option1,
+    #[id = "option_2"]
+    #[name = "Bass"]
+    Option2,
+}
+#[derive(Clone, Copy, Enum, PartialEq)]
+enum PickupSelect {
+    #[id = "option_0"]
+    #[name = "Neck"]
+    Option0,
+    #[id = "option_1"]
+    #[name = "Neck + mid"]
+    Option1,
+    #[id = "option_2"]
+    #[name = "Middle"]
+    Option2,
+    #[id = "option_3"]
+    #[name = "Mid + bridge"]
+    Option3,
+    #[id = "option_4"]
+    #[name = "Bridge"]
+    Option4,
+}
+#[derive(Clone, Copy, Enum, PartialEq)]
+enum PickupType {
+    #[id = "option_0"]
+    #[name = "Single Coil"]
+    Option0,
+    #[id = "option_1"]
+    #[name = "Humbucker"]
+    Option1,
+}
+#[derive(Clone, Copy, Enum, PartialEq)]
+enum BassPickup {
+    #[id = "option_0"]
+    #[name = "Neck"]
+    Option0,
+    #[id = "option_1"]
+    #[name = "Both"]
+    Option1,
+    #[id = "option_2"]
+    #[name = "Bridge"]
+    Option2,
+}
+#[derive(Clone, Copy, Enum, PartialEq)]
+enum Winding {
+    #[id = "option_0"]
+    #[name = "Roundwound"]
+    Option0,
+    #[id = "option_1"]
+    #[name = "Flatwound"]
+    Option1,
+}
+#[derive(Clone, Copy, Enum, PartialEq)]
+enum BassBuild {
+    #[id = "option_0"]
+    #[name = "Four strings"]
+    Option0,
+    #[id = "option_1"]
+    #[name = "Five strings"]
+    Option1,
+}
+#[derive(Clone, Copy, Enum, PartialEq)]
+enum Amp {
+    #[id = "option_0"]
+    #[name = "Clean"]
+    Option0,
+    #[id = "option_1"]
+    #[name = "Crunch"]
+    Option1,
+    #[id = "option_2"]
+    #[name = "Lead"]
+    Option2,
+}
+#[derive(Clone, Copy, Enum, PartialEq)]
+enum Cabinet {
+    #[id = "option_0"]
+    #[name = "1 × 12"]
+    Option0,
+    #[id = "option_1"]
+    #[name = "2 × 12"]
+    Option1,
+    #[id = "option_2"]
+    #[name = "4 × 12"]
+    Option2,
+}
+#[derive(Clone, Copy, Enum, PartialEq)]
+enum Output {
+    #[id = "option_0"]
+    #[name = "DI"]
+    Option0,
+    #[id = "option_1"]
+    #[name = "Amp"]
+    Option1,
+    #[id = "option_2"]
+    #[name = "Mix"]
+    Option2,
+}
+#[derive(Clone, Copy, Enum, PartialEq)]
+enum Profile {
+    #[id = "option_0"]
+    #[name = "Base"]
+    Option0,
+    #[id = "option_1"]
+    #[name = "Mild"]
+    Option1,
+    #[id = "option_2"]
+    #[name = "Deep"]
+    Option2,
+}
 struct Pick;
 impl DeviceDefinition for Pick {
     const PUBLISH_FACTORY_PRESETS: bool = true;
@@ -139,6 +256,16 @@ impl DeviceDefinition for Pick {
 
     fn choice(info: &'static ParamInfo) -> Option<Binding> {
         let binding = match info.id.as_str() {
+            "model" => Binding::choice::<Model>(info),
+            "pickup_select" => Binding::choice::<PickupSelect>(info),
+            "pickup_type" => Binding::choice::<PickupType>(info),
+            "bass_pickup" => Binding::choice::<BassPickup>(info),
+            "winding" => Binding::choice::<Winding>(info),
+            "bass_build" => Binding::choice::<BassBuild>(info),
+            "amp" => Binding::choice::<Amp>(info),
+            "cabinet" => Binding::choice::<Cabinet>(info),
+            "output" => Binding::choice::<Output>(info),
+            "profile" => Binding::choice::<Profile>(info),
             "articulation" => Binding::choice::<Articulation>(info),
             "pluck" => Binding::choice::<Pluck>(info),
             "string_tuning" => Binding::choice::<StringTuning>(info),
@@ -228,6 +355,7 @@ impl AudioDefinition for Pick {
         for (page, (key, label)) in [
             ("playing", Lang::pick_playing as Text),
             ("strings", Lang::pick_strings),
+            ("amp", Lang::pick_amp),
             ("body", Lang::pick_body),
         ]
         .into_iter()
@@ -255,7 +383,7 @@ impl AudioDefinition for Pick {
                 key: key.into(),
                 name: labels(label),
                 params,
-                page: (page < 2).then_some(page),
+                page: (page < 3).then_some(page),
             });
         }
         Some(panel)
@@ -273,9 +401,13 @@ mod layout_contract;
 fn localized_panel() {
     use komponist_device_sdk::{NativeClapLayout, compile};
     let check = layout_contract::Instance::new::<PickPlugin>();
+    let panel = PickPlugin::panel();
+    for group in &panel.param_groups {
+        assert!(!group.params.is_empty(), "empty Pick group {}", group.key);
+    }
     // SAFETY: this live instance owns the panel being compiled.
-    unsafe { compile::<PickPlugin>(check.0, &PickPlugin::panel()) }.unwrap();
-    layout_contract::assert_localized_bindings::<PickPlugin>(30);
+    unsafe { compile::<PickPlugin>(check.0, &panel) }.unwrap();
+    layout_contract::assert_localized_bindings::<PickPlugin>(48);
     komponist_device_adapter::assert_choice_bindings::<Pick>();
 }
 #[test]

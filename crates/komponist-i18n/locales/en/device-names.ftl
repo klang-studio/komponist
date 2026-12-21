@@ -70,5 +70,5 @@ device-description-wind = Woodwinds and brass with adjustable bore geometry and 
 
 # Pick, device browser (#614).
 device-name-pick = Pick
-# Pick, device browser (#614).
-device-description-pick = Acoustic guitars with modeled strings and body
+# Pick, device browser (#615).
+device-description-pick = Acoustic guitar, electric guitar and bass with modeled strings and amplifiers

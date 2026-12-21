@@ -21,12 +21,19 @@ impl Strike {
             Attack::PullOff => (tip, 0.32 * amp, 300., 1800.),
             Attack::Slide { .. } => (tip, 0., 0., 0.),
             Attack::Pluck(_) => {
-                let (lo, hi) = [(260., 1600.), (420., 3400.), (650., 6000.)][p[Pluck] as usize];
+                // The profile belongs to the pick, independently of pickup or amp.
+                let t = ((f32::from(self.key) - f32::from(self.fret) - 40.) / 24.).clamp(0., 1.);
+                let (lo, hi) = match (p[Pluck] as usize, p[Profile] as usize) {
+                    (0, _) => (260., 1600.),
+                    (1, _) => (420., 3400.),
+                    (_, 1) => (210. + 230. * t, 1450. + 2950. * t),
+                    (_, 2) => (105. + 180. * t, 720. + 2280. * t),
+                    _ => (650., 6000.),
+                };
                 let brightness = (0.55 + 0.9 * v) * (0.5 + p[Hardness]);
                 let mm = (p[Point] + self.offset).clamp(10., 220.);
                 (
-                    half * (self.fret as f32 / 12.).exp2() * mm
-                        / if p[Build] == 0. { 650. } else { 645. },
+                    half * (self.fret as f32 / 12.).exp2() * mm / p.scale(),
                     amp,
                     lo * brightness,
                     hi * brightness,
