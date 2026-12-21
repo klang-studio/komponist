@@ -9,5 +9,13 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[dependencies]
+komponist-processor.workspace = true
+komponist-device-core.workspace = true
+komponist-i18n.workspace = true
+komponist-model.workspace = true
+
 [dev-dependencies]
+komponist-device-core = { workspace = true, features = ["testing"] }
 assert_no_alloc.workspace = true
+realfft.workspace = true

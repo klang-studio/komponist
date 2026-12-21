@@ -22,9 +22,9 @@ pub enum Build {
 #[derive(Clone, Copy, Debug)]
 pub struct Neck {
     pub(super) build: Build,
-    pub(super) open: [u8; 6],
+    pub(crate) open: [u8; 6],
     pub(super) count: usize,
-    pub(super) capo: u8,
+    pub(crate) capo: u8,
     last: u8,
 }
 
@@ -68,7 +68,7 @@ impl Neck {
         }
     }
     /// Nominal scale lengths shared with the Pick spike.
-    fn scale_mm(self) -> f32 {
+    pub(crate) fn scale_mm(self) -> f32 {
         match self.build {
             Build::Classical => 650.0,
             Build::Bass { .. } => 864.0,

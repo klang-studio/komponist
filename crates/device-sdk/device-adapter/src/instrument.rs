@@ -133,6 +133,12 @@ impl<T: AudioDefinition> Plugin for Instrument<T> {
         if let Some(tempo) = context.transport().tempo {
             self.dsp.set_tempo(tempo);
         }
+        let transport = context.transport();
+        self.dsp.set_transport(
+            transport
+                .pos_beats()
+                .filter(|b| transport.playing && b.is_finite()),
+        );
         let [left, right] = buffer.as_slice() else {
             return ProcessStatus::Error("expected stereo main outputs");
         };

@@ -105,6 +105,31 @@ pub struct Board {
     vibrato: u8,
 }
 impl Board {
+    pub(crate) fn build(&self) -> Build {
+        self.neck.build
+    }
+    pub(crate) fn contains(&self, id: u32) -> bool {
+        self.voices.iter().flatten().any(|v| v.note.id == id)
+            || self
+                .pending
+                .iter()
+                .flatten()
+                .any(|t| matches!(t.event,Event::Start{note,..} if note.id==id))
+    }
+    pub(crate) fn choke(&mut self, id: u32) -> Option<usize> {
+        for pending in &mut self.pending {
+            if matches!(pending,Some(Timed{event:Event::Start{note,..},..}) if note.id==id) {
+                *pending = None;
+            }
+        }
+        let c = self
+            .voices
+            .iter()
+            .position(|v| v.is_some_and(|v| v.note.id == id))?;
+        self.voices[c] = None;
+        Some(c)
+    }
+
     pub fn new(neck: Neck, seed: u32) -> Self {
         let mut settings = Settings::default();
         if matches!(neck.build, Build::Electric | Build::Bass { .. }) {

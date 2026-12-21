@@ -58,6 +58,8 @@ pub trait Dsp: Send {
     /// RT. The tempo of the transport in quarter notes per minute, delivered at the start of every
     /// call (constant within one). Tempo-synced effects follow it; the default ignores it.
     fn set_tempo(&mut self, _bpm: f64) {}
+    /// Quarter-note position at the start of this block. None when stopped or unavailable.
+    fn set_transport(&mut self, _beats: Option<f64>) {}
 
     /// Non-RT. The tap of the device's output samples for a live display (WP-92), if it has one.
     /// The DSP copies into it only while the UI looks ([`komponist_processor::SampleTap::begin`]).
@@ -285,6 +287,11 @@ impl InternalProcessor {
         sc: Option<[&[f32]; 2]>,
     ) -> ProcessStatus {
         self.dsp.set_tempo(ctx.transport.tempo_bpm);
+        self.dsp.set_transport(
+            ctx.transport
+                .playing
+                .then_some(ctx.transport.position_ticks / komponist_model::PPQ as f64),
+        );
         let frames = io.frames();
         let mut done = 0;
         let instrument = self.dsp.is_instrument();

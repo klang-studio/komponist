@@ -2899,6 +2899,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "komponist-bundled-pick"
+version = "0.1.0"
+dependencies = [
+ "clap-sys",
+ "komponist-device-adapter",
+ "komponist-device-core",
+ "komponist-device-sdk",
+ "komponist-i18n",
+ "komponist-model",
+ "komponist-pick",
+ "nice-plug",
+ "serde_json",
+]
+
+[[package]]
 name = "komponist-bundled-pipe"
 version = "0.1.0"
 dependencies = [
@@ -3226,6 +3241,11 @@ name = "komponist-pick"
 version = "0.2.0"
 dependencies = [
  "assert_no_alloc",
+ "komponist-device-core",
+ "komponist-i18n",
+ "komponist-model",
+ "komponist-processor",
+ "realfft",
 ]
 
 [[package]]

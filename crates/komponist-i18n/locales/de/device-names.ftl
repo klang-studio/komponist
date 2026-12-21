@@ -67,3 +67,8 @@ device-description-quartett = Ein Streicher der Violinfamilie; ein Quartett sind
 
 device-name-wind = Wind
 device-description-wind = Holz- und Blechbläser mit frei formbarer Bohrung und Atemsteuerung
+
+# Pick, device browser (#614).
+device-name-pick = Pick
+# Pick, device browser (#615).
+device-description-pick = Akustikgitarre, E-Gitarre und Bass mit modellierten Saiten und Verstärkern

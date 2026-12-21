@@ -2162,3 +2162,198 @@ wind-view-tuba = Tuba
 wind-view-flute = Flute
 # Wind, design B, canvas and part menus.
 wind-view-bass-flute = Bass Flute
+
+# Pick, acoustic guitar controls (#614).
+pick-playing = Playing
+# Pick, acoustic guitar controls (#614).
+pick-strings = Strings
+# Pick, acoustic guitar controls (#614).
+pick-body = Body
+# Pick, acoustic guitar controls (#614).
+pick-volume = Volume
+# Pick, acoustic guitar controls (#614).
+pick-tuning = Tuning
+# Pick, acoustic guitar controls (#614).
+pick-articulation = Articulation
+# Pick, acoustic guitar controls (#614).
+pick-articulation-choice-0 = Normal
+# Pick, acoustic guitar controls (#614).
+pick-articulation-choice-1 = Palm Mute
+# Pick, acoustic guitar controls (#614).
+pick-articulation-choice-2 = Harmonic
+# Pick, acoustic guitar controls (#614).
+pick-articulation-choice-3 = Dead Note
+# Pick, acoustic guitar controls (#614).
+pick-articulation-choice-4 = Slide
+# Pick, acoustic guitar controls (#614).
+pick-pluck = Pluck
+# Pick, acoustic guitar controls (#614).
+pick-pluck-choice-0 = Finger
+# Pick, acoustic guitar controls (#614).
+pick-pluck-choice-1 = Nail
+# Pick, acoustic guitar controls (#614).
+pick-pluck-choice-2 = Pick
+# Pick, acoustic guitar controls (#614).
+pick-hardness = Hardness
+# Pick, acoustic guitar controls (#614).
+pick-point = Pluck point
+# Pick, acoustic guitar controls (#614).
+pick-variation = Variation
+# Pick, acoustic guitar controls (#614).
+pick-noises = Noises
+# Pick, acoustic guitar controls (#614).
+pick-bend-range = Bend range
+# Pick, acoustic guitar controls (#614).
+pick-vibrato-rate = Vibrato rate
+# Pick, acoustic guitar controls (#614).
+pick-let-ring = Let Ring
+# Pick, acoustic guitar controls (#614).
+pick-string-tuning = String tuning
+# Pick, acoustic guitar controls (#614).
+pick-string-tuning-choice-0 = Standard
+# Pick, acoustic guitar controls (#614).
+pick-string-tuning-choice-1 = Drop D
+# Pick, acoustic guitar controls (#614).
+pick-string-tuning-choice-2 = DADGAD
+# Pick, acoustic guitar controls (#614).
+pick-string-tuning-choice-3 = Open G
+# Pick, acoustic guitar controls (#614).
+pick-string-tuning-choice-4 = Open D
+# Pick, acoustic guitar controls (#614).
+pick-string-tuning-choice-5 = Half Down
+# Pick, acoustic guitar controls (#614).
+pick-capo = Capo
+# Pick, acoustic guitar controls (#614).
+pick-position = Position
+# Pick, acoustic guitar controls (#614).
+pick-open-strings = Open Strings
+# Pick, acoustic guitar controls (#614).
+pick-strum = Strum
+# Pick, acoustic guitar controls (#614).
+pick-window = Window
+# Pick, acoustic guitar controls (#614).
+pick-strum-time = Strum time
+# Pick, acoustic guitar controls (#614).
+pick-direction = Direction
+# Pick, acoustic guitar controls (#614).
+pick-direction-choice-0 = Auto
+# Pick, acoustic guitar controls (#614).
+pick-direction-choice-1 = Down
+# Pick, acoustic guitar controls (#614).
+pick-direction-choice-2 = Up
+# Pick, acoustic guitar controls (#614).
+pick-grid = Grid
+# Pick, acoustic guitar controls (#614).
+pick-grid-choice-0 = Eighth
+# Pick, acoustic guitar controls (#614).
+pick-grid-choice-1 = Sixteenth
+# Pick, acoustic guitar controls (#614).
+pick-muted = Muted strings
+# Pick, acoustic guitar controls (#614).
+pick-legato = Legato
+# Pick, acoustic guitar controls (#614).
+pick-legato-choice-0 = Off
+# Pick, acoustic guitar controls (#614).
+pick-legato-choice-1 = Hammer-On
+# Pick, acoustic guitar controls (#614).
+pick-legato-choice-2 = Slide
+# Pick, acoustic guitar controls (#614).
+pick-slide-time = Slide time
+# Pick, acoustic guitar controls (#614).
+pick-mute = Mute depth
+# Pick, acoustic guitar controls (#614).
+pick-build = Build
+# Pick, acoustic guitar controls (#614).
+pick-build-choice-0 = Classical
+# Pick, acoustic guitar controls (#614).
+pick-build-choice-1 = Steel
+# Pick, acoustic guitar controls (#614).
+pick-build-choice-2 = Twelve-String
+# Pick, acoustic guitar controls (#614).
+pick-age = String age
+# Pick, acoustic guitar controls (#614).
+pick-resonance = Resonance
+# Pick, acoustic guitar controls (#614).
+pick-buzz = Buzz
+# Pick, acoustic guitar controls (#614).
+pick-mic = Mic
+# Pick, acoustic guitar controls (#614).
+pick-mic-choice-0 = Soundhole
+# Pick, acoustic guitar controls (#614).
+pick-mic-choice-1 = Fretboard
+# Pick, acoustic guitar controls (#614).
+pick-mic-choice-2 = Bridge Piezo
+# Pick, acoustic guitar controls (#614).
+pick-distance = Distance
+# Pick, acoustic guitar controls (#614).
+pick-card-point = Point
+# Pick, acoustic guitar controls (#614).
+pick-card-volume = Volume
+# Pick, acoustic guitar controls (#614).
+pick-card-vibrato-rate = Vibrato
+# Pick, acoustic guitar controls (#614).
+pick-card-bend-range = Bend
+# Pick, acoustic guitar controls (#614).
+pick-card-muted = Muted
+# Pick, acoustic guitar controls (#614).
+pick-card-noises = Noises
+# Pick, acoustic guitar controls (#614).
+pick-card-capo = Capo
+# Pick, acoustic guitar controls (#614).
+pick-card-age = Age
+# Pick, acoustic guitar controls (#614).
+pick-card-resonance = Symp.
+# Pick, acoustic guitar controls (#614).
+pick-card-strum-time = Time
+# Pick, acoustic guitar controls (#614).
+pick-card-mute = Mute
+# Pick, acoustic guitar controls (#614).
+pick-card-slide-time = Slide
+
+pick-model = Model
+pick-model-choice-0 = Acoustic
+pick-model-choice-1 = Electric
+pick-model-choice-2 = Bass
+pick-pickup-select = Pickup
+pick-pickup-select-choice-0 = Neck
+pick-pickup-select-choice-1 = Neck + mid
+pick-pickup-select-choice-2 = Middle
+pick-pickup-select-choice-3 = Mid + bridge
+pick-pickup-select-choice-4 = Bridge
+pick-pickup-type = Type
+pick-pickup-type-choice-0 = Single Coil
+pick-pickup-type-choice-1 = Humbucker
+pick-tone = Tone
+pick-bass-pickup = Bass pickup
+pick-bass-pickup-choice-0 = Neck
+pick-bass-pickup-choice-1 = Both
+pick-bass-pickup-choice-2 = Bridge
+pick-winding = Winding
+pick-winding-choice-0 = Roundwound
+pick-winding-choice-1 = Flatwound
+pick-bass-build = Bass strings
+pick-bass-build-choice-0 = Four strings
+pick-bass-build-choice-1 = Five strings
+pick-amp = Amp
+pick-amp-choice-0 = Clean
+pick-amp-choice-1 = Crunch
+pick-amp-choice-2 = Lead
+pick-gain = Gain
+pick-bass = Bass
+pick-mid = Mid
+pick-treble = Treble
+pick-cabinet = Cabinet
+pick-cabinet-choice-0 = 1 × 12
+pick-cabinet-choice-1 = 2 × 12
+pick-cabinet-choice-2 = 4 × 12
+pick-mic-axis = Axis
+pick-output = Output
+pick-output-choice-0 = DI
+pick-output-choice-1 = Amp
+pick-output-choice-2 = Mix
+pick-drive = Drive
+pick-amp-off = Amp off
+pick-profile = Plectrum
+pick-profile-choice-0 = Base
+pick-profile-choice-1 = Mild
+pick-profile-choice-2 = Deep
