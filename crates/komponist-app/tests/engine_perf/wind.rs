@@ -155,6 +155,10 @@ fn engine_cpu_wind() {
             assert_authored_plain(&app, device, "voices", f64::from(u8::from(poly)));
             if poly {
                 assert_authored_plain(&app, device, "polyphony", 8.0);
+            } else {
+                assert_authored_plain(&app, device, "growl", 0.19);
+                assert_authored_plain(&app, device, "vibrato", 12.0);
+                assert_authored_plain(&app, device, "room", 0.25);
             }
         }
         measure(workload.label(), &mut app, BUFFER, &devices);
