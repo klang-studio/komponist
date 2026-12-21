@@ -118,6 +118,10 @@ fn instrument_panel() {
                 && pose[6] > 0.
                 && pose[12] == 1.
         });
+        let fretted = format!("{} E, {} 3", lang.pick_view_string(), lang.pick_view_fret());
+        crate::common::ui::run_until_ui(&mut h, "accessible fret on the paired course", |h| {
+            h.query_by_role_and_label(Role::Label, &fretted).is_some()
+        });
         h.run_steps(3);
         if let Some(dir) = std::env::var_os("KOMPONIST_PICK_RENDER_DIR") {
             h.render()

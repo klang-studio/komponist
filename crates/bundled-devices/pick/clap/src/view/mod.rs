@@ -10,7 +10,8 @@ use komponist_pick::fretboard::{Build, Neck, Tuning};
 use komponist_tokens::radius;
 pub(super) use panel::configure;
 const SIZE: [u16; 2] = [476, 200];
-const NUT: f32 = 36.;
+// Room for the parked capo and its drag target to the left of the nut.
+const NUT: f32 = 16.;
 const Y: f32 = 100.;
 const GAP: f32 = 7.;
 const HAIR: f32 = 1.;
@@ -26,6 +27,22 @@ fn ink() -> Paint {
 }
 fn well() -> Paint {
     Paint::role("well.default")
+}
+// Catmull–Rom interpolation keeps the contour on its design landmarks.
+fn spline(a: f32, b: f32, c: f32, d: f32, t: f32) -> f32 {
+    b + 0.5 * t * (c - a + t * (2. * a - 5. * b + 4. * c - d + t * (3. * (b - c) + d - a)))
+}
+fn perimeter(knots: &[Point]) -> Vec<Point> {
+    let n = knots.len();
+    let mut path = Vec::with_capacity(n * 4);
+    for i in 0..n {
+        let [a, b, c, d] = [n - 1, 0, 1, 2].map(|offset| knots[(i + offset) % n]);
+        for k in 0..4 {
+            let t = k as f32 * 0.25;
+            path.push(std::array::from_fn(|j| spline(a[j], b[j], c[j], d[j], t)));
+        }
+    }
+    path
 }
 fn rect(x: f32, y: f32, w: f32, h: f32) -> Vec<Point> {
     vec![[x, y], [x + w, y], [x + w, y + h], [x, y + h]]

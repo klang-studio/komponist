@@ -2383,13 +2383,23 @@ pick-profile = Plektrum
 pick-profile-choice-0 = Basis
 pick-profile-choice-1 = Mild
 pick-profile-choice-2 = Weich
+# Pick, design B, instrument page (#616).
 pick-view-guitar = Gitarre
+# Pick, design B, instrument page (#616).
 pick-view-instrument = Instrument
+# Pick, design B, instrument page (#616).
 pick-view-string = Saite
+# Pick, design B, instrument page (#616).
 pick-view-fret = Bund
+# Pick, design B, instrument page (#616).
 pick-view-capo = Kapo
+# Pick, design B, instrument page (#616).
 pick-view-open = Leer
+# Pick, design B, instrument page (#616).
 pick-view-style = Technik
+# Pick, design B, instrument page (#616).
 pick-view-enabled = Kapo aktiv
+# Pick, design B, instrument page (#616).
 pick-view-pickup = Pickup
+# Pick, design B, instrument page (#616).
 pick-view-play = Spiel

@@ -24,18 +24,15 @@ impl Scene<'_> {
         let bottom = y(0.) + 3.;
         let end = if self.model == 1 { 24 } else { 20 };
         let stop = self.fret(end as f32);
-        p.polygon(
-            vec![
-                [NUT, top],
-                [10., top - 6.],
-                [10., bottom + 6.],
-                [NUT, bottom],
-            ],
-            Style::stroke(edge(), HAIR),
-        );
+        // The bass neck continues into the shared body beyond its last fret.
+        let heel = if self.model == 2 {
+            self.bridge - 96.
+        } else {
+            stop
+        };
         p.rectangle(
             [NUT, top],
-            [stop, bottom],
+            [heel, bottom],
             radius::S,
             Style::fill(Paint::role("surface.1")),
         );
@@ -69,7 +66,6 @@ impl Scene<'_> {
             if double {
                 p.line([NUT, h + 2.], [self.bridge, h + 2.], edge(), HAIR);
             }
-            p.circle([18. + (i % 2) as f32 * 9., h], 2., Style::fill(edge()));
             let pitch = Value::Curve {
                 channel: name.clone(),
                 history: 0,
@@ -162,8 +158,9 @@ impl Scene<'_> {
                 },
             );
         }
-        label(p, point, 49., &self.choice("pluck"), dim());
-        part(p, 2, rect(point - 31., 38., 62., 20.));
+        let caption = if self.model == 0 { 49. } else { 41. };
+        label(p, point, caption, &self.choice("pluck"), dim());
+        part(p, 2, rect(point - 31., caption - 11., 62., 20.));
         p.line([point, 65.], [point, bottom + 4.], dim(), HAIR);
         p.circle([point, 66.], 4.5, Style::fill(Paint::role("text.1")));
         let pos = Value::Curve {

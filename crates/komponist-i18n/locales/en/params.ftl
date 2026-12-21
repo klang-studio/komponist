@@ -2349,13 +2349,23 @@ pick-profile = Plectrum
 pick-profile-choice-0 = Base
 pick-profile-choice-1 = Mild
 pick-profile-choice-2 = Deep
+# Pick, design B, instrument page (#616).
 pick-view-guitar = Guitar
+# Pick, design B, instrument page (#616).
 pick-view-instrument = Instrument
+# Pick, design B, instrument page (#616).
 pick-view-string = String
+# Pick, design B, instrument page (#616).
 pick-view-fret = fret
+# Pick, design B, instrument page (#616).
 pick-view-capo = Capo
+# Pick, design B, instrument page (#616).
 pick-view-open = Open
+# Pick, design B, instrument page (#616).
 pick-view-style = Style
+# Pick, design B, instrument page (#616).
 pick-view-enabled = Capo on
+# Pick, design B, instrument page (#616).
 pick-view-pickup = Pickup
+# Pick, design B, instrument page (#616).
 pick-view-play = Playing

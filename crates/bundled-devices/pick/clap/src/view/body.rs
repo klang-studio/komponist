@@ -1,33 +1,61 @@
 use super::*;
 use std::f32::consts::TAU;
-// Half silhouettes from the front elevation. Interpolate each waist and bout
-// through the control points so that the shoulders have no sharp corners.
-fn outline(bridge: f32, acoustic: bool) -> Vec<Point> {
-    let controls = if acoustic {
-        [
-            (-164., 0.),
-            (-156., 35.),
-            (-125., 47.),
-            (-89., 43.),
-            (-57., 33.),
-            (-18., 51.),
-            (20., 56.),
-            (55., 42.),
-            (69., 0.),
-        ]
-    } else {
-        [
-            (-134., 0.),
-            (-139., 39.),
-            (-108., 46.),
-            (-68., 31.),
-            (-38., 34.),
-            (-10., 46.),
-            (27., 41.),
-            (44., 26.),
-            (47., 0.),
-        ]
-    };
+// A single double-cutaway silhouette for both electric instruments.
+// Coordinates are relative to the bridge, with the longer horn below the strings.
+fn solid_body(bridge: f32, knots: &[Point]) -> Vec<Point> {
+    let mut points = perimeter(knots);
+    for [x, y] in &mut points {
+        *x += bridge;
+        *y += Y;
+    }
+    points
+}
+fn outline(bridge: f32, model: usize) -> Vec<Point> {
+    let electric: &[Point] = &[
+        [-102., 0.],
+        [-101., 20.],
+        [-106., 27.],
+        [-121., 36.],
+        [-128., 45.],
+        [-125., 51.],
+        [-111., 52.],
+        [-92., 47.],
+        [-68., 36.],
+        [-48., 34.],
+        [-23., 41.],
+        [1., 47.],
+        [24., 46.],
+        [39., 37.],
+        [46., 6.],
+        [43., -23.],
+        [30., -45.],
+        [9., -52.],
+        [-13., -49.],
+        [-38., -37.],
+        [-56., -34.],
+        [-77., -41.],
+        [-97., -50.],
+        [-109., -48.],
+        [-109., -42.],
+        [-93., -34.],
+        [-86., -26.],
+        [-88., -20.],
+        [-100., -17.],
+    ];
+    if model != 0 {
+        return solid_body(bridge, electric);
+    }
+    let controls = [
+        (-164., 0.),
+        (-156., 35.),
+        (-125., 47.),
+        (-89., 43.),
+        (-57., 33.),
+        (-18., 51.),
+        (20., 56.),
+        (55., 42.),
+        (69., 0.),
+    ];
     let mut points = Vec::new();
     for i in 0..8usize {
         let [a, b, c, d] = [
@@ -38,14 +66,9 @@ fn outline(bridge: f32, acoustic: bool) -> Vec<Point> {
         ];
         for k in 0..8 {
             let t = k as f32 / 8.;
-            let spline = |a: f32, b: f32, c: f32, d: f32| {
-                b + 0.5
-                    * t
-                    * (c - a + t * (2. * a - 5. * b + 4. * c - d + t * (3. * (b - c) + d - a)))
-            };
             points.push([
-                bridge + spline(a.0, b.0, c.0, d.0),
-                Y - spline(a.1, b.1, c.1, d.1),
+                bridge + spline(a.0, b.0, c.0, d.0, t),
+                Y - spline(a.1, b.1, c.1, d.1, t),
             ]);
         }
     }
@@ -69,7 +92,7 @@ impl Scene<'_> {
         let acoustic = self.model == 0;
         let mut finish = Style::stroke(edge(), HAIR);
         finish.fill = Some(Paint::role("surface.2"));
-        p.polygon(outline(b, acoustic), finish);
+        p.polygon(outline(b, self.model), finish);
         frame(p, b - 4., Y - 24., 8., 48., false);
         if acoustic {
             let hole = b - 84.;
@@ -114,12 +137,41 @@ impl Scene<'_> {
             label(p, x, 182., &self.choice("mic"), dim());
             part(p, 4, rect(x - 42., 144., 84., 48.));
         } else {
+            self.pickguard(p);
             self.pickups(p);
             if self.model == 1 {
                 self.amplifier(p);
             } else {
                 self.bass(p);
             }
+        }
+    }
+    fn pickguard(&self, p: &mut Painter) {
+        let guard: &[Point] = &[
+            [-92., 18.],
+            [-101., 30.],
+            [-117., 44.],
+            [-100., 43.],
+            [-67., 29.],
+            [-35., 29.],
+            [-13., 33.],
+            [-7., 15.],
+            [-8., -15.],
+            [6., -35.],
+            [-6., -44.],
+            [-35., -32.],
+            [-60., -27.],
+            [-81., -31.],
+            [-82., -21.],
+            [-92., -15.],
+        ];
+        let mut style = Style::stroke(edge().opacity(0.35), HAIR);
+        style.fill = Some(dim().opacity(0.07));
+        p.polygon(solid_body(self.bridge, guard), style);
+        for [dx, dy] in [[-35., -23.], [-25., -31.], [-11., -37.]] {
+            let center = [self.bridge + dx, Y + dy];
+            p.circle(center, 3., Style::fill(edge()));
+            p.circle(center, 1.5, Style::fill(well()));
         }
     }
     fn pickups(&self, p: &mut Painter) {
@@ -132,7 +184,6 @@ impl Scene<'_> {
             &[160., 98., 42.]
         };
         for (i, &mm) in coils.iter().enumerate() {
-            let x = self.mm(mm);
             let on = if bass {
                 sel == 1 || sel == 2 * i
             } else {
@@ -140,6 +191,12 @@ impl Scene<'_> {
             };
             let double = !bass && i != 1 && self.get("pickup_type") > 0.;
             let w = if double { 19. } else { 10. };
+            // Leave room for the last fret even with a wide neck humbucker.
+            let x = if !bass && i == 0 {
+                self.mm(mm).max(self.fret(24.) + 2. + w / 2.)
+            } else {
+                self.mm(mm)
+            };
             frame(p, x - w / 2., Y - 26., w, 52., on);
             if double {
                 p.line([x, Y - 25.], [x, Y + 25.], edge(), HAIR);
@@ -163,11 +220,11 @@ impl Scene<'_> {
                 },
             );
         }
-        label(p, self.bridge - 46., 152., &self.choice(key), dim());
+        label(p, self.bridge - 46., 165., &self.choice(key), dim());
         label(
             p,
             self.bridge - 46.,
-            170.,
+            183.,
             &if bass {
                 self.choice("winding")
             } else {
@@ -175,7 +232,7 @@ impl Scene<'_> {
             },
             edge(),
         );
-        part(p, 5, rect(self.bridge - 111., 135., 130., 47.));
+        part(p, 5, rect(self.bridge - 111., 155., 130., 39.));
     }
     fn amplifier(&self, p: &mut Painter) {
         let on = self.get("amp_off") == 0.;

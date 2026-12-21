@@ -1,7 +1,8 @@
 use super::*;
 // Two rows below the neck, clear of the sound hole and mic. Keep each
 // part's four primary rows at the standard slider-list height.
-const WIDTH: f32 = 72.;
+// Keep the third control clear of the lower horn.
+const WIDTH: f32 = 68.;
 impl Scene<'_> {
     pub(super) fn controls(&self, p: &mut Painter) {
         for (option, ids) in [
