@@ -254,17 +254,7 @@ impl Allpass {
 /// In-place orthonormal Hadamard transform of 8 values.
 #[inline]
 fn hadamard(v: &mut [f32; LINES]) {
-    for step in [1, 2, 4] {
-        let mut i = 0;
-        while i < LINES {
-            for j in i..i + step {
-                let (a, b) = (v[j], v[j + step]);
-                v[j] = a + b;
-                v[j + step] = a - b;
-            }
-            i += 2 * step;
-        }
-    }
+    klang_dsp::matrix::hadamard8(v);
     let k = 1.0 / (LINES as f32).sqrt();
     for x in v.iter_mut() {
         *x *= k;

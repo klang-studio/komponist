@@ -2,7 +2,7 @@
 
 use core::f32::consts::TAU;
 
-use komponist_device_core::dsp::flush;
+use klang_dsp::dc_block::DcBlock as Blocker;
 
 /// Storage belongs to the voice pool. A voice starting on a shorter pipe uses
 /// a smaller power-of-two prefix so its buffer stays local in the cache.
@@ -79,59 +79,36 @@ pub(super) struct Tap {
 impl Tap {
     #[inline]
     pub(super) fn new(delay: f32) -> Self {
-        let offset = delay as usize;
-        let f = delay - offset as f32;
-        let before = f - 1.0;
-        let after = f + 1.0;
-        let second = f - 2.0;
+        // Match the mirrored line's memory order once per note.
+        let tap = klang_dsp::interpolation::CubicTap::scaled_first(delay);
+        let [a, b, c, d] = tap.weights;
         Self {
-            offset,
-            weights: [
-                (1.0 / 6.0) * after * f * before,
-                -0.5 * after * f * second,
-                0.5 * after * before * second,
-                (-1.0 / 6.0) * f * before * second,
-            ],
+            offset: tap.offset,
+            weights: [d, c, b, a],
         }
     }
 }
 
-pub(super) struct DcBlock {
-    pole: f32,
-    previous: f32,
-    output: f32,
-}
+pub(super) struct DcBlock(Blocker);
 
 impl DcBlock {
     pub(super) fn new(cutoff: f32, rate: f32) -> Self {
-        Self {
-            pole: dc_pole(cutoff, rate),
-            previous: 0.0,
-            output: 0.0,
-        }
+        Self(Blocker::new(cutoff, rate))
     }
 
     #[inline]
     pub(super) fn tick(&mut self, input: f32) -> f32 {
-        self.output = flush(input - self.previous + self.pole * self.output);
-        self.previous = input;
-        self.output
+        self.0.process(input, 1e-20)
     }
-}
-
-fn dc_pole(cutoff: f32, rate: f32) -> f32 {
-    1.0 - TAU * cutoff / rate
 }
 
 pub(super) fn dc_phase_delay(cutoff: f32, fundamental: f32, rate: f32) -> f32 {
     let w = TAU * fundamental / rate;
-    let (sin, cos) = w.sin_cos();
-    let r = dc_pole(cutoff, rate);
-    (r * sin).atan2(1.0 - r * cos) / w - sin.atan2(1.0 - cos) / w
+    let r = Blocker::pole(cutoff, rate);
+    klang_synth::waveguide::Frequency::new(w, w.sin_cos()).dc_block_delay(r, f32::atan2)
 }
 
 pub(super) fn low_pass_phase_delay(pole: f32, fundamental: f32, rate: f32) -> f32 {
     let w = TAU * fundamental / rate;
-    let (sin, cos) = w.sin_cos();
-    (pole * sin).atan2(1.0 - pole * cos) / w
+    klang_synth::waveguide::Frequency::new(w, w.sin_cos()).one_pole_delay(pole, f32::atan2)
 }

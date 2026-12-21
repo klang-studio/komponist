@@ -6,6 +6,7 @@ use super::{
     CULL_FLOOR, CULL_INTERVAL, FIRST_UNDAMPED, GROUPS, Gate, LANES, Lane, NO_ID, Note, hash, lerp,
 };
 use crate::upright_table::{ABSENT, FAST_T60, Layer, PARTIALS, SLOW_T60, TABLE};
+use klang_dsp::rng::Rng;
 
 /// Velocities that the three recorded layers stand for.
 const LAYER_VELOCITY: [f32; 3] = [40., 80., 120.];
@@ -86,7 +87,7 @@ pub(super) struct Voice {
     strike_pole: f32,
     strike_lp: [f32; 2],
     // Knock: lowpassed noise burst plus two body resonances.
-    noise: u32,
+    noise: Rng,
     burst: f32,
     burst_decay: f32,
     burst_lp: f32,
@@ -124,7 +125,7 @@ impl Voice {
             strike_frames: 0,
             strike_pole: 0.,
             strike_lp: [0.; 2],
-            noise: 1,
+            noise: Rng::new(1),
             burst: 0.,
             burst_decay: 0.,
             burst_lp: 0.,
@@ -302,7 +303,7 @@ impl Voice {
     ) {
         let k = f32::from(blow.key);
         let v = blow.velocity.strength();
-        self.noise = hash(u32::from(blow.key), order as u32).to_bits() | 1;
+        self.noise = Rng::new(hash(u32::from(blow.key), order as u32).to_bits() | 1);
         self.burst = 1.;
         self.burst_decay = (-1. / (0.003 * rate)).exp();
         self.burst_pole = 1. - (-std::f32::consts::TAU * 2500. / rate).exp();
@@ -401,10 +402,7 @@ impl Voice {
                 self.strike_frames -= 1;
             }
             if self.knock_frames > 0 {
-                self.noise ^= self.noise << 13;
-                self.noise ^= self.noise >> 17;
-                self.noise ^= self.noise << 5;
-                let white = (self.noise as f32 / u32::MAX as f32) * 2. - 1.;
+                let white = self.noise.rounded_bipolar();
                 let x = white * self.burst;
                 self.burst *= self.burst_decay;
                 self.burst_lp += self.burst_pole * (x - self.burst_lp);

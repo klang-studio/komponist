@@ -1,13 +1,13 @@
 //! Streaming output at the host rate. The room remains outside the dry instrument.
 use crate::LATENCY_FRAMES;
-use crate::dsp::{Delay, FS, PI, TAU};
+use crate::dsp::{Delay, FS, TAU};
+use klang_dsp::resample::{StreamingResampler, Window, prepare};
 
 const TAPS: usize = 64;
 const PHASES: usize = 512;
 pub struct Converter {
     kernels: Vec<[f32; TAPS]>,
-    history: [[f32; 2]; TAPS],
-    write: usize,
+    stream: StreamingResampler<TAPS>,
     phase: f64,
     rate: f64,
 }
@@ -15,33 +15,20 @@ impl Converter {
     pub fn new(rate: f32) -> Self {
         let mut result = Self {
             kernels: Vec::new(),
-            history: [[0.; 2]; TAPS],
-            write: 0,
+            stream: StreamingResampler::default(),
             phase: 0.,
             rate: rate.into(),
         };
         if rate != FS {
-            // Windowed sinc with a lower cutoff when downsampling. Precompute
-            // all phases on activation, and bypass entirely at native rate.
-            let cutoff = 0.93 * (rate / FS).min(1.);
-            for phase in 0..PHASES {
-                let mut kernel = std::array::from_fn(|i| {
-                    let x = i as f32 - (TAPS / 2) as f32 + phase as f32 / PHASES as f32;
-                    let a = TAU * x / TAPS as f32;
-                    let window = 0.42 + 0.5 * a.cos() + 0.08 * (2. * a).cos();
-                    window
-                        * if x == 0. {
-                            cutoff
-                        } else {
-                            (PI * x * cutoff).sin() / (PI * x)
-                        }
-                });
-                let sum = kernel.iter().sum::<f32>();
-                for tap in &mut kernel {
-                    *tap /= sum;
-                }
-                result.kernels.push(kernel);
-            }
+            result.kernels.resize(PHASES, [0.; TAPS]);
+            prepare(
+                &mut result.kernels,
+                rate / FS,
+                0.93,
+                Window::Blackman,
+                f32::sin,
+                f32::cos,
+            );
         }
         result
     }
@@ -49,11 +36,11 @@ impl Converter {
         if self.kernels.is_empty() {
             return LATENCY_FRAMES as u32;
         }
-        ((LATENCY_FRAMES + TAPS / 2) as f64 * self.rate / f64::from(FS)).round() as u32
+        ((LATENCY_FRAMES + StreamingResampler::<TAPS>::DELAY) as f64 * self.rate / f64::from(FS))
+            .round() as u32
     }
     pub fn reset(&mut self) {
-        self.history.fill([0.; 2]);
-        self.write = 0;
+        self.stream.reset();
         self.phase = 0.;
     }
     pub fn next(&mut self, mut tick: impl FnMut() -> [f32; 2]) -> [f32; 2] {
@@ -61,19 +48,12 @@ impl Converter {
             return tick();
         }
         while self.phase >= 0. {
-            self.write = (self.write + 1) % TAPS;
-            self.history[self.write] = tick();
+            self.stream.push(tick());
             self.phase -= self.rate;
         }
         let index = ((self.phase / self.rate + 1.) * PHASES as f64) as usize;
         self.phase += f64::from(FS);
-        let mut out = [0.; 2];
-        for (i, &weight) in self.kernels[index.min(PHASES - 1)].iter().enumerate() {
-            let frame = self.history[(self.write + TAPS - i) % TAPS];
-            out[0] += weight * frame[0];
-            out[1] += weight * frame[1];
-        }
-        out
+        self.stream.read(&self.kernels[index.min(PHASES - 1)])
     }
 }
 
@@ -120,9 +100,9 @@ impl Room {
             *out += (1. - (-TAU * 5200. / FS).exp())
                 * (self.lines[i].at(self.lengths[i]) * self.gains[i] - *out);
         }
-        let mean = self.low.iter().sum::<f32>() * 0.25;
+        let feedback = klang_dsp::matrix::householder8(self.low);
         for (i, line) in self.lines.iter_mut().enumerate() {
-            line.push(self.low[i] - mean + if i % 2 == 0 { injection } else { -injection });
+            line.push(feedback[i] + if i % 2 == 0 { injection } else { -injection });
         }
         let o = self.low;
         dry[0] += amount * 0.05 * (o[0] - o[2] + o[4] - o[6] + 0.5 * (o[1] - o[5]));
