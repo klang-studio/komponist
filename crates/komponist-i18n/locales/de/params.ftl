@@ -2322,23 +2322,15 @@ pick-distance = Abstand
 # Pick, acoustic guitar controls (#614).
 pick-card-point = Ort (mm)
 # Pick, acoustic guitar controls (#614).
-pick-card-volume = Pegel
-# Pick, acoustic guitar controls (#614).
 pick-card-vibrato-rate = Vibrato
 # Pick, acoustic guitar controls (#614).
 pick-card-bend-range = Bend
-# Pick, acoustic guitar controls (#614).
-pick-card-muted = Stumm
 # Pick, acoustic guitar controls (#614).
 pick-card-noises = Geräusch
 # Pick, acoustic guitar controls (#614).
 pick-card-capo = Kapo
 # Pick, acoustic guitar controls (#614).
 pick-card-age = Alter
-# Pick, acoustic guitar controls (#614).
-pick-card-resonance = Mitsch.
-# Pick, acoustic guitar controls (#614).
-pick-card-strum-time = Zeit
 # Pick, acoustic guitar controls (#614).
 pick-card-mute = Dämpf.
 # Pick, acoustic guitar controls (#614).
@@ -2391,3 +2383,23 @@ pick-profile = Plektrum
 pick-profile-choice-0 = Basis
 pick-profile-choice-1 = Mild
 pick-profile-choice-2 = Weich
+# Pick, design B, instrument page (#616).
+pick-view-guitar = Gitarre
+# Pick, design B, instrument page (#616).
+pick-view-instrument = Instrument
+# Pick, design B, instrument page (#616).
+pick-view-string = Saite
+# Pick, design B, instrument page (#616).
+pick-view-fret = Bund
+# Pick, design B, instrument page (#616).
+pick-view-capo = Kapo
+# Pick, design B, instrument page (#616).
+pick-view-open = Leer
+# Pick, design B, instrument page (#616).
+pick-view-style = Technik
+# Pick, design B, instrument page (#616).
+pick-view-enabled = Kapo aktiv
+# Pick, design B, instrument page (#616).
+pick-view-pickup = Pickup
+# Pick, design B, instrument page (#616).
+pick-view-play = Spiel

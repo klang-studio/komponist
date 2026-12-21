@@ -57,7 +57,11 @@ impl Params {
                 },
             ][self.slot()],
             [Standard, DropD, Dadgad, OpenG, OpenD, HalfDown][self[W::StringTuning] as usize],
-            self[W::Capo] as u8,
+            if self[W::CapoOn] > 0. {
+                self[W::Capo] as u8
+            } else {
+                0
+            },
         )
     }
     fn articulation(&self) -> Articulation {
@@ -331,8 +335,15 @@ impl Dsp for Pick {
             W::Volume => e.target = undb(v),
             W::Build if e.active >= 3 => (),
             W::BassBuild | W::Winding if e.active != 4 => (),
-            W::Capo if e.active == 4 => (),
-            W::Model | W::BassBuild | W::Winding | W::Build | W::StringTuning | W::Capo => {
+            W::Capo | W::CapoOn if e.active == 4 => (),
+            W::Capo if e.p[W::CapoOn] == 0. => (),
+            W::Model
+            | W::BassBuild
+            | W::Winding
+            | W::Build
+            | W::StringTuning
+            | W::Capo
+            | W::CapoOn => {
                 self.len = 0;
                 self.addresses.fill(None);
                 e.select(false);

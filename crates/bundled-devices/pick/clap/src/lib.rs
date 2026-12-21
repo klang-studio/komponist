@@ -334,24 +334,38 @@ impl AudioDefinition for Pick {
 
     fn authored_panel() -> Option<Panel> {
         let mut panel = panel_for::<Self>();
-        view::configure(&mut panel);
+
         for (id, caption) in [
             ("point", Lang::pick_card_point as Text),
-            ("volume", Lang::pick_card_volume as Text),
-            ("vibrato_rate", Lang::pick_card_vibrato_rate as Text),
-            ("bend_range", Lang::pick_card_bend_range as Text),
-            ("muted", Lang::pick_card_muted as Text),
-            ("noises", Lang::pick_card_noises as Text),
-            ("capo", Lang::pick_card_capo as Text),
-            ("age", Lang::pick_card_age as Text),
-            ("resonance", Lang::pick_card_resonance as Text),
-            ("strum_time", Lang::pick_card_strum_time as Text),
-            ("mute", Lang::pick_card_mute as Text),
-            ("slide_time", Lang::pick_card_slide_time as Text),
+            ("articulation", Lang::pick_view_style),
+            ("volume", Lang::pick_volume),
+            ("capo", Lang::pick_card_capo),
+            ("age", Lang::pick_card_age),
         ] {
             panel.card_labels.insert(ParamId::new(id), labels(caption));
         }
-
+        // Knobs and slider rows have no dropdown binding. Give their stepped
+        // CLAP values the same localized names as the instrument's choices.
+        use komponist_device_sdk::{DisplayScale, DisplayUnit, ParameterDisplay};
+        for param in Self::SPEC.params() {
+            if !matches!(param.kind, komponist_model::params::ParamKind::Enum(_)) {
+                continue;
+            }
+            let choices = &panel.choice_labels[&param.id];
+            let steps = (choices.len() - 1) as u32;
+            let mut display = ParameterDisplay::new(
+                0.,
+                f64::from(steps),
+                param.default,
+                DisplayScale::Linear,
+                DisplayUnit::None,
+            )
+            .and_then(|d| d.stepped(steps, true))
+            .expect("enum with consecutive step indices");
+            display.step_labels = (0..).zip(choices.iter().cloned()).collect();
+            panel.parameter_display.insert(param.id.clone(), display);
+        }
+        view::configure(&mut panel);
         for (page, (key, label)) in [
             ("playing", Lang::pick_playing as Text),
             ("strings", Lang::pick_strings),
@@ -383,7 +397,7 @@ impl AudioDefinition for Pick {
                 key: key.into(),
                 name: labels(label),
                 params,
-                page: (page < 3).then_some(page),
+                page: (page == 0).then_some(0),
             });
         }
         Some(panel)
@@ -407,7 +421,7 @@ fn localized_panel() {
     }
     // SAFETY: this live instance owns the panel being compiled.
     unsafe { compile::<PickPlugin>(check.0, &panel) }.unwrap();
-    layout_contract::assert_localized_bindings::<PickPlugin>(48);
+    layout_contract::assert_localized_bindings::<PickPlugin>(49);
     komponist_device_adapter::assert_choice_bindings::<Pick>();
 }
 #[test]
