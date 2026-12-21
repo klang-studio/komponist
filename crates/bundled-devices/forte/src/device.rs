@@ -1,5 +1,6 @@
 //! Factory sounds, panel and the stereo amplifier shared by the three models.
 use super::{ElectricVoice, ForteProcessor, Gate};
+use komponist_device_core::dsp::instrument_output;
 use komponist_device_core::{
     CatalogSpec, Dsp, Preset, Spec, SpecCache,
     layout::{knob, knob_large},
@@ -345,8 +346,11 @@ impl Dsp for ForteDsp {
             let [low_l, low_r] = &mut self.low;
             let (yl, yr) = (stage(low_l, *l), stage(low_r, *r));
             let trem = |angle: f64| 1. - depth * 0.5 * (1. - angle.sin() as f32);
-            *l = yl * trem(self.phase);
-            *r = yr * trem(self.phase + std::f64::consts::PI * f64::from(stereo));
+            *l = instrument_output(yl * trem(self.phase), 2.0);
+            *r = instrument_output(
+                yr * trem(self.phase + std::f64::consts::PI * f64::from(stereo)),
+                2.0,
+            );
             peak = peak.max(l.abs()).max(r.abs());
             self.phase = (self.phase + std::f64::consts::TAU * f64::from(rate) / self.engine.rate)
                 % std::f64::consts::TAU;

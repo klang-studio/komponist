@@ -28,7 +28,7 @@ pub(super) fn add_tracks(project: &mut Project, host: &PluginHost) -> Result<(),
     )?;
     let rotor = tonewheel.targets["rotor_speed"].clone();
     let expression = tonewheel.targets["expression"].0.clone();
-    let (track, device) = add_track(project, TONEWHEEL_TRACK, Hue::YELLOW, -6.0, tonewheel);
+    let (track, device) = add_track(project, TONEWHEEL_TRACK, Hue::YELLOW, -9.01, tonewheel);
 
     // A minor in bars 7–8, C major in 9–10. Leave the downbeats to the bass and kick.
     for (bar, name, voicing) in [
@@ -71,7 +71,7 @@ pub(super) fn add_tracks(project: &mut Project, host: &PluginHost) -> Result<(),
     }
 
     let pipes = super::prepare_device(host, "pipe", Some(PIPES_PRESET), &[], &[])?;
-    let (track, _) = add_track(project, PIPES_TRACK, Hue::VIOLET, 3.0, pipes);
+    let (track, _) = add_track(project, PIPES_TRACK, Hue::VIOLET, -6.54, pipes);
     // Open A-minor intervals answer the organ without doubling the lead melody.
     add_clip(
         project,

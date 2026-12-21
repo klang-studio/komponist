@@ -755,3 +755,32 @@ pub fn frames(seconds: f64, rate: f32) -> usize {
 pub fn window(from: f64, to: f64, rate: f32) -> Range<usize> {
     frames(from, rate)..frames(to, rate)
 }
+
+/// Check a representative pitched preset against the same half-second E4
+/// and full-velocity triad. Short attacks and slow bows need different crest
+/// factors, so compare stereo RMS over the whole note, not just its peak.
+pub fn assert_instrument_level(spec: &'static Spec, dsp: fn() -> Box<dyn Dsp>, name: &str) {
+    let index = spec.presets().iter().position(|p| p.name == name).unwrap();
+    let mut instrument = Effect::new(spec, dsp).preset(RATE, index);
+    let mut render = |keys: &[u8], velocity| {
+        let [mut left, mut right] = silence(frames(0.5, RATE));
+        assert_no_alloc(|| {
+            instrument.reset();
+            for &key in keys {
+                instrument.note_on(key, velocity);
+            }
+            for (l, r) in left.chunks_mut(256).zip(right.chunks_mut(256)) {
+                instrument.process([&[]; 2], [l, r]);
+            }
+        });
+        assert!(
+            left.iter().chain(&right).all(|x| x.abs() < 1.0),
+            "{name} overload"
+        );
+        10.0 * ((rms(&left).powi(2) + rms(&right).powi(2)) * 0.5).log10()
+    };
+    let solo = render(&[64], 100);
+    assert!((-27.0..=-18.0).contains(&solo), "{name}: {solo} dBFS RMS");
+    let chord = render(&[60, 64, 67], 127);
+    assert!(chord.is_finite(), "{name}: silent chord");
+}

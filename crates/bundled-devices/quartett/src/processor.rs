@@ -6,6 +6,7 @@ use crate::{
     output::{Converter, Room},
     player::{Params, ensemble::Desk},
 };
+use komponist_device_core::dsp::instrument_output;
 use komponist_device_core::{Dsp, INITIAL_RATE, SAMPLE_RATES};
 const FADE: usize = crate::SAMPLE_RATE as usize / 50; // 20 ms at the instrument rate
 const MODELS: [Kind; 4] = [Kind::Violin, Kind::Viola, Kind::Cello, Kind::Bass];
@@ -415,7 +416,10 @@ impl Dsp for Processor {
             return;
         };
         for (left, right) in l.iter_mut().zip(r) {
-            [*left, *right] = self.converter.next(|| bank.tick(&self.patch));
+            [*left, *right] = self
+                .converter
+                .next(|| bank.tick(&self.patch))
+                .map(|x| instrument_output(x, 2.0));
         }
         self.motion
             .publish(&bank.desks[bank.active].players[0], l.len(), self.rate);

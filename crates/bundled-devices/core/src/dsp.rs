@@ -1,4 +1,4 @@
-//! Small DSP parts shared by the effects (WP-90). Everything here is allocation-free after
+//! Small DSP parts shared by bundled devices (WP-90). Everything here is allocation-free after
 //! construction; the buffers are sized in `activate`.
 //!
 //! Candidates for `klang-dsp` once a second user exists: [`Ring`] (power-of-two delay line with
@@ -21,6 +21,19 @@ pub fn flush(x: f32) -> f32 {
 #[inline]
 pub fn finite(x: f32) -> f32 {
     if x.is_finite() { x } else { 0.0 }
+}
+
+/// Apply a fixed instrument trim after the tone-shaping stages. Keep the
+/// response linear up to −1.94 dBFS, then ease coincident peaks towards full
+/// scale. No envelope follower, so a loud note cannot duck a quieter one.
+#[inline]
+pub fn instrument_output(sample: f32, trim: f32) -> f32 {
+    let x = sample * trim;
+    if x.abs() <= 0.8 {
+        x
+    } else {
+        x.signum() * (0.8 + 0.2 * ((x.abs() - 0.8) * 5.).tanh())
+    }
 }
 
 /// `dB` as a linear gain.
@@ -361,6 +374,23 @@ impl Df1 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn instrument_trim_preserves_dynamics_and_bounds_both_polarities() {
+        for trim in [1.0, 2.0, 3.0] {
+            for x in [-0.25, -0.01, 0.0, 0.01, 0.25] {
+                assert_eq!(instrument_output(x, trim), x * trim);
+            }
+            let mut last = 0.0;
+            for i in 1..=1000 {
+                let x = i as f32 / 100.0;
+                let y = instrument_output(x, trim);
+                assert!((last..=1.0).contains(&y));
+                assert_eq!(instrument_output(-x, trim), -y);
+                last = y;
+            }
+        }
+    }
 
     #[test]
     fn sliding_min_matches_brute_force() {

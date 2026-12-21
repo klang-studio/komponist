@@ -510,3 +510,9 @@ fn dsp_baseline() {
         baseline::report(Effect::new(&SPEC, dsp), name, &[60, 64, 67, 72]);
     }
 }
+
+#[test]
+fn instrument_output_level() {
+    komponist_device_core::testing::assert_instrument_level(&crate::SPEC, crate::dsp, "Gospel");
+    komponist_device_core::testing::assert_instrument_level(&crate::SPEC, crate::dsp, "Plenum");
+}

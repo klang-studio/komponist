@@ -1,6 +1,7 @@
 //! Pipe models organs and free reeds with shared keyboard routing.
 #![forbid(unsafe_code)]
 
+use komponist_device_core::dsp::instrument_output;
 use std::sync::Arc;
 
 use komponist_device_core::{Dsp, INITIAL_RATE};
@@ -348,7 +349,9 @@ impl Pipe {
             self.pipes.render(&control[..size], &mut output[..size]);
             for ((l, r), frame) in left.iter_mut().zip(right).zip(output) {
                 self.level += self.slew * (self.patch.volume - self.level);
-                [*l, *r] = self.fade.mix(frame.map(|sample| sample * self.level));
+                [*l, *r] = self
+                    .fade
+                    .mix(frame.map(|sample| instrument_output(sample * self.level, 3.0)));
             }
         }
     }
@@ -471,10 +474,12 @@ impl Pipe {
             self.drive += self.slew * (self.patch.drive - self.drive);
             self.wet += self.slew * (target_wet - self.wet);
             let dry = self.amp.tick(raw, self.expression, self.drive);
-            let frame = self
-                .rotor
-                .tick(dry)
-                .map(|wet| (dry + self.wet * (wet - dry)) * self.level);
+            let frame = self.rotor.tick(dry).map(|wet| {
+                instrument_output(
+                    (dry + self.wet * (wet - dry)) * self.level,
+                    std::f32::consts::SQRT_2,
+                )
+            });
             [*l, *r] = self.fade.mix(frame);
         }
     }

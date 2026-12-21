@@ -265,3 +265,12 @@ fn dsp_baseline() {
     baseline::report(instrument, "Violin Solo", &[69, 71]);
     baseline::report(instrument, "Quartet Desk", &[43, 50, 57]);
 }
+
+#[test]
+fn instrument_output_level() {
+    komponist_device_core::testing::assert_instrument_level(
+        &crate::SPEC,
+        crate::dsp,
+        "Violin Solo",
+    );
+}
