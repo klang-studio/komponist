@@ -5,33 +5,26 @@ use std::f64::consts::PI as PI64;
 
 /// xorshift32: deterministic per object, so a project renders the same every time.
 #[derive(Clone, Copy, Debug)]
-pub struct Rng(u32);
+pub struct Rng(klang_dsp::rng::Rng);
 
 impl Rng {
     pub fn new(seed: u32) -> Self {
-        Rng(seed.wrapping_mul(2_654_435_761).max(1))
+        Self(klang_dsp::rng::Rng::from_index(seed))
     }
 
-    #[inline]
+    #[cfg(test)]
     pub fn next_u32(&mut self) -> u32 {
-        let mut x = self.0;
-        x ^= x << 13;
-        x ^= x >> 17;
-        x ^= x << 5;
-        self.0 = x;
-        x
+        self.0.next_u32()
     }
 
-    /// Uniform 0 … 1.
-    #[inline]
-    pub fn uni(&mut self) -> f32 {
-        (self.next_u32() >> 8) as f32 / 16_777_216.0
-    }
-
-    /// Uniform −1 … 1.
     #[inline]
     pub fn bi(&mut self) -> f32 {
-        self.uni() * 2.0 - 1.0
+        self.0.bipolar()
+    }
+
+    #[inline]
+    pub fn uni(&mut self) -> f32 {
+        self.0.unipolar()
     }
 
     /// Roughly Gaussian, unit variance.
@@ -40,11 +33,7 @@ impl Rng {
     }
 }
 
-/// Amplitude of decibels.
-#[inline]
-pub fn undb(d: f32) -> f32 {
-    10f32.powf(d / 20.0)
-}
+pub use komponist_device_core::dsp::amplitude_from_db as undb;
 
 /// Per-sample multiplier that falls 60 dB in `t60` seconds at rate `fs`.
 #[inline]

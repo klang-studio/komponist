@@ -424,7 +424,8 @@ impl Bus {
                 *v = self.lp[k] * damp;
             }
             // Hadamard 8 (unnormalized), scaled by 1/√8.
-            let h = hadamard(y);
+            let mut h = y;
+            klang_dsp::matrix::hadamard8(&mut h);
             let s = 0.353_553_4;
             for k in 0..8 {
                 let len = self.lines[k].len();
@@ -484,23 +485,4 @@ impl Bus {
         self.stop.end();
         self.stop_ended = false;
     }
-}
-
-#[inline]
-fn hadamard(x: [f32; 8]) -> [f32; 8] {
-    let mut a = x;
-    let mut h = 1;
-    while h < 8 {
-        let mut i = 0;
-        while i < 8 {
-            for j in i..i + h {
-                let (u, v) = (a[j], a[j + h]);
-                a[j] = u + v;
-                a[j + h] = u - v;
-            }
-            i += 2 * h;
-        }
-        h *= 2;
-    }
-    a
 }

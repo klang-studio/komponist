@@ -2,7 +2,7 @@
 
 use core::f32::consts::TAU;
 
-use komponist_device_core::dsp::flush;
+use klang_dsp::dc_block::DcBlock as Blocker;
 
 /// Storage belongs to the voice pool. A voice starting on a shorter pipe uses
 /// a smaller power-of-two prefix so its buffer stays local in the cache.
@@ -49,8 +49,8 @@ impl Line {
 
     #[inline]
     pub(super) fn read(&self, tap: Tap) -> f32 {
-        let [d, c, b, a] = tap.weights;
-        let n = tap.offset;
+        let [a, b, c, d] = tap.0.weights;
+        let n = tap.0.offset;
         let start = self.write.wrapping_sub(n + 2) & self.mask;
         // The three mirrored samples let the whole cubic tap cross the wrap
         // point as an ordinary contiguous slice.
@@ -58,7 +58,7 @@ impl Line {
             let points: &[f32; 4] = self.data[start..start + 4]
                 .try_into()
                 .expect("four tap points");
-            let product = std::array::from_fn::<_, 4, _>(|i| points[i] * tap.weights[i]);
+            let product = std::array::from_fn::<_, 4, _>(|i| points[i] * tap.0.weights[3 - i]);
             product[3] + product[2] + product[1] + product[0]
         } else {
             self.at(n.saturating_sub(1)) * a
@@ -71,67 +71,35 @@ impl Line {
 
 /// A cubic Lagrange tap with coefficients constant for the entire note.
 #[derive(Clone, Copy)]
-pub(super) struct Tap {
-    offset: usize,
-    weights: [f32; 4],
-}
+pub(super) struct Tap(klang_dsp::interpolation::CubicTap);
 
 impl Tap {
     #[inline]
     pub(super) fn new(delay: f32) -> Self {
-        let offset = delay as usize;
-        let f = delay - offset as f32;
-        let before = f - 1.0;
-        let after = f + 1.0;
-        let second = f - 2.0;
-        Self {
-            offset,
-            weights: [
-                (1.0 / 6.0) * after * f * before,
-                -0.5 * after * f * second,
-                0.5 * after * before * second,
-                (-1.0 / 6.0) * f * before * second,
-            ],
-        }
+        Self(klang_dsp::interpolation::CubicTap::scaled_first(delay))
     }
 }
 
-pub(super) struct DcBlock {
-    pole: f32,
-    previous: f32,
-    output: f32,
-}
+pub(super) struct DcBlock(Blocker);
 
 impl DcBlock {
     pub(super) fn new(cutoff: f32, rate: f32) -> Self {
-        Self {
-            pole: dc_pole(cutoff, rate),
-            previous: 0.0,
-            output: 0.0,
-        }
+        Self(Blocker::new(cutoff, rate))
     }
 
     #[inline]
     pub(super) fn tick(&mut self, input: f32) -> f32 {
-        self.output = flush(input - self.previous + self.pole * self.output);
-        self.previous = input;
-        self.output
+        self.0.process(input, 1e-20)
     }
-}
-
-fn dc_pole(cutoff: f32, rate: f32) -> f32 {
-    1.0 - TAU * cutoff / rate
 }
 
 pub(super) fn dc_phase_delay(cutoff: f32, fundamental: f32, rate: f32) -> f32 {
     let w = TAU * fundamental / rate;
-    let (sin, cos) = w.sin_cos();
-    let r = dc_pole(cutoff, rate);
-    (r * sin).atan2(1.0 - r * cos) / w - sin.atan2(1.0 - cos) / w
+    let r = Blocker::pole(cutoff, rate);
+    klang_synth::waveguide::Frequency::new(w, w.sin_cos()).dc_block_delay(r, f32::atan2)
 }
 
 pub(super) fn low_pass_phase_delay(pole: f32, fundamental: f32, rate: f32) -> f32 {
     let w = TAU * fundamental / rate;
-    let (sin, cos) = w.sin_cos();
-    (pole * sin).atan2(1.0 - pole * cos) / w
+    klang_synth::waveguide::Frequency::new(w, w.sin_cos()).one_pole_delay(pole, f32::atan2)
 }
