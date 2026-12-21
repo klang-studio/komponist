@@ -173,22 +173,25 @@ impl Engine {
         } else {
             (-(self.bend + vibrato) / 1200.).exp2()
         };
-        let mut out = [0.; 2];
-        for (i, g) in self.guitars.iter_mut().enumerate() {
-            if self.fade > 0 {
+        let out = if self.fade == 0 {
+            self.guitars[self.active].tick(p, pitch, self.frame)
+        } else {
+            let mut out = [0.; 2];
+            for (i, g) in self.guitars.iter_mut().enumerate() {
                 let target = if i == self.active { 1. } else { 0. };
                 g.gain += (target - g.gain) / self.fade as f32;
                 if self.fade == 1 && i != self.active {
                     g.reset();
                 }
+                if g.gain > 0. {
+                    let [l, r] = g.tick(p, pitch, self.frame);
+                    out[0] += l * g.gain;
+                    out[1] += r * g.gain;
+                }
             }
-            if g.gain > 0. {
-                let [l, r] = g.tick(p, pitch, self.frame);
-                out[0] += l * g.gain;
-                out[1] += r * g.gain;
-            }
-        }
-        self.fade = self.fade.saturating_sub(1);
+            self.fade -= 1;
+            out
+        };
         self.frame += 1;
         self.level += 0.004 * (self.target - self.level);
         if out[0] == out[1] {

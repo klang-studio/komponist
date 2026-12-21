@@ -24,6 +24,10 @@ impl Default for Rate {
 impl Rate {
     pub fn configure(&mut self, sr: f32) {
         self.step = FS as f64 / sr as f64;
+        self.reset();
+        if self.step == 1. {
+            return;
+        }
         let cutoff = 0.93 * (sr / FS).min(1.);
         for (i, row) in self.kernel.iter_mut().enumerate() {
             for (j, a) in row.iter_mut().enumerate() {
@@ -40,7 +44,6 @@ impl Rate {
                 *a /= sum;
             }
         }
-        self.reset();
     }
     pub fn reset(&mut self) {
         self.history.fill([0.; 2]);
@@ -74,5 +77,32 @@ impl Rate {
         }
         self.phase += self.step;
         out
+    }
+}
+
+#[test]
+fn native_rate_bypasses_conversion_between_host_rate_changes() {
+    let mut rate = Rate::default();
+    for sr in [44100., FS, 96000., FS, 44100.] {
+        rate.configure(sr);
+        let mut calls = 0;
+        let frames: Vec<_> = (0..64)
+            .map(|_| {
+                rate.next(|| {
+                    calls += 1;
+                    [1., -1.]
+                })
+            })
+            .collect();
+        if sr == FS {
+            assert_eq!(calls, 64);
+            assert_eq!(rate.latency(), 0);
+            assert_eq!(frames, [[1., -1.]; 64]);
+        } else {
+            assert_ne!(calls, 64);
+            assert!(rate.latency() > 0);
+            assert!(frames[0][0].abs() < 0.001);
+            assert!((frames[63][0] - 1.).abs() < 0.001);
+        }
     }
 }
