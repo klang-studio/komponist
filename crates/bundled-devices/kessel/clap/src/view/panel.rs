@@ -40,6 +40,7 @@ fn text(key: &str) -> Text {
         "pedal" => Lang::label_kessel_pedal,
         "bow" => Lang::kessel_canvas_plate,
         "bell" => Lang::label_kessel_bell,
+        "brightness" => Lang::param_kessel_brightness,
         "beater" => Lang::param_kessel_beater,
         "head" => Lang::kessel_canvas_head,
         "shell" => Lang::kessel_canvas_shell,
@@ -158,7 +159,7 @@ fn canvas(key: &str) -> Canvas {
             "output",
         ],
         "crash" => &[
-            "bell",
+            "brightness",
             "stick",
             "plate",
             "oscillators",
@@ -339,7 +340,7 @@ fn groups(drum: Drum) -> ModelGroups {
             &[
                 ("stick", &["attack"]),
                 ("plate", &["decay"]),
-                ("bell", &["bright"]),
+                ("brightness", &["bright"]),
             ],
             &[
                 ("oscillators", &["analog_spread"]),

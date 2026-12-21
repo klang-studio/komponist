@@ -199,6 +199,30 @@ impl komponist_device_adapter::AudioDefinition for Kessel {
             Self::SPEC.params_in(Lang::En),
             Self::SPEC.params_in(Lang::De),
         );
+        // Knobs do not carry the localized choices of a segment or dropdown.
+        // Publish the same names at their plain CLAP step indices.
+        use komponist_device_sdk::{DisplayScale, DisplayUnit, ParameterDisplay};
+        for param in Self::SPEC.params().iter().filter(|p| {
+            matches!(
+                p.id.as_str(),
+                "kick_reso_head" | "kick_beater" | "snare_shell"
+            )
+        }) {
+            let steps = param.steps();
+            let mut display = ParameterDisplay::new(
+                0.0,
+                f64::from(steps),
+                param.default,
+                DisplayScale::Linear,
+                DisplayUnit::None,
+            )
+            .and_then(|d| d.stepped(steps, true))
+            .expect("consecutive choice indices");
+            display.step_labels = (0..)
+                .zip(panel.choice_labels[&param.id].iter().cloned())
+                .collect();
+            panel.parameter_display.insert(param.id.clone(), display);
+        }
         // The tom switch: its label and the toms' names.
         for (en, de) in english.pages.iter().zip(&german.pages) {
             for (en, de) in en.cells.iter().zip(&de.cells) {

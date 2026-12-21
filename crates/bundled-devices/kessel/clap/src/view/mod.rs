@@ -363,8 +363,27 @@ fn drag_point(
     travel: f32,
     key: u8,
 ) {
-    let x = first[0] + values.norm(param) * travel;
-    let y = first[1];
+    axis_handle(p, values, param, first, [travel, 0.0], key);
+}
+
+/// The visible point and pointer sensitivity share the same signed travel.
+fn axis_handle(
+    p: &mut Painter,
+    values: &Values<'_>,
+    param: &str,
+    first: Point,
+    travel: Point,
+    key: u8,
+) {
+    let position = values.norm(param);
+    let x = first[0] + position * travel[0];
+    let y = first[1] + position * travel[1];
+    let axis = |distance: f32| {
+        (distance != 0.0).then(|| Axis {
+            param_id: values.wire(param),
+            per_unit: distance.recip(),
+        })
+    };
     let r = metrics::POINT_HIT;
     p.circle([x, y], metrics::POINT_RADIUS, Style::fill(role("text.1")));
     p.target(
@@ -372,11 +391,8 @@ fn drag_point(
         corners([x - r, y - r, 2.0 * r, 2.0 * r]),
         param,
         Action::Drag {
-            x: Some(Axis {
-                param_id: values.wire(param),
-                per_unit: 1.0 / travel,
-            }),
-            y: None,
+            x: axis(travel[0]),
+            y: axis(travel[1]),
         },
     );
 }

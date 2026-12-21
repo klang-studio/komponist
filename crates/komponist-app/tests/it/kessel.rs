@@ -521,6 +521,160 @@ fn clap_spread_drags_clear_of_the_envelope() {
 }
 
 #[test]
+fn the_acoustic_knobs_publish_localized_step_names() {
+    let Some((app, device)) = app_with_kessel() else {
+        return;
+    };
+    let layout = app.engine().host().native_layout(device).unwrap();
+    let ids = layout.author_ids().unwrap();
+    for lang in [Lang::De, Lang::En] {
+        for (param, expected) in [
+            (
+                "kick_beater",
+                [
+                    lang.choice_kessel_beater_felt(),
+                    lang.choice_kessel_beater_wood(),
+                    lang.choice_kessel_beater_plastic(),
+                ],
+            ),
+            (
+                "kick_reso_head",
+                [
+                    lang.choice_kessel_head_closed(),
+                    lang.choice_kessel_head_ported(),
+                    lang.choice_kessel_head_none(),
+                ],
+            ),
+            (
+                "snare_shell",
+                [
+                    lang.choice_kessel_shell_wood(),
+                    lang.choice_kessel_shell_brass(),
+                    lang.choice_kessel_shell_steel(),
+                ],
+            ),
+        ] {
+            let display = layout.parameter_display(ids[param]).unwrap();
+            for (step, text) in expected.into_iter().enumerate() {
+                let labels = &display.step_labels[&(step as u32)];
+                assert_eq!(
+                    layout.label(labels, lang.code()),
+                    Some(text),
+                    "{param} {step}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn cymbal_details_and_handles_follow_the_acoustic_model() {
+    use crate::common::{author_base, step_until, ui::drag};
+    for lang in [Lang::De, Lang::En] {
+        let Some((app, device)) = app_with_kessel() else {
+            return;
+        };
+        let mut h = harness(app.with_lang(lang));
+        for (page, detail, control, id) in [
+            (
+                lang.page_kessel_hats(),
+                lang.param_kessel_opening(),
+                lang.param_kessel_opening(),
+                "hats_opening",
+            ),
+            (
+                lang.page_kessel_ride(),
+                lang.label_kessel_bell(),
+                lang.param_kessel_decay(),
+                "ride_decay",
+            ),
+            (
+                lang.page_kessel_crash(),
+                lang.param_kessel_brightness(),
+                lang.param_kessel_decay(),
+                "crash_decay",
+            ),
+        ] {
+            click_tab(&mut h, page);
+            // The ride also names its bell articulation in the top toolbar.
+            let at = h
+                .get_all_by_role_and_label(Role::RadioButton, detail)
+                .map(|node| node.rect().center())
+                .max_by(|a, b| a.y.total_cmp(&b.y))
+                .unwrap();
+            click_at(&mut h, at);
+            h.run_steps(4);
+            assert_eq!(
+                h.get_by_role_and_label(Role::Tab, detail)
+                    .accesskit_node()
+                    .is_selected(),
+                Some(true),
+                "{page}"
+            );
+            let label = lang.param_kessel_qualified(page, control);
+            let point = |h: &Harness<'_, App>| {
+                h.get_by_role_and_label(Role::Slider, &label)
+                    .rect()
+                    .center()
+            };
+            let from = point(&h);
+            let before = author_base(h.state(), device, id);
+            let dx = if before > 0.5 { -14.0 } else { 14.0 };
+            drag(&mut h, from, from + egui::vec2(dx, 0.0));
+            step_until(h.state_mut(), id, |app| {
+                (author_base(app, device, id) - before) * f64::from(dx) > 0.0
+            });
+            h.run_steps(6);
+            assert!((point(&h).x - from.x - dx).abs() < 2.0, "{label}");
+        }
+    }
+}
+
+#[test]
+fn acoustic_strike_points_follow_the_drum_heads() {
+    use crate::common::{author_base, step_until, ui::drag};
+    for lang in [Lang::De, Lang::En] {
+        let Some((app, device)) = app_with_kessel() else {
+            return;
+        };
+        let mut h = harness(app.with_lang(lang));
+        for (page, part, param, delta) in [
+            (
+                lang.page_kessel_kick(),
+                lang.page_kessel_kick(),
+                "kick_strike",
+                egui::vec2(0.0, -10.0),
+            ),
+            (
+                lang.page_kessel_snare(),
+                lang.page_kessel_snare(),
+                "snare_strike",
+                egui::vec2(-15.0, 0.0),
+            ),
+            (
+                lang.page_kessel_toms(),
+                "Tom 1",
+                "tom1_strike",
+                egui::vec2(-15.0, 0.0),
+            ),
+        ] {
+            click_tab(&mut h, page);
+            let name = lang.param_kessel_qualified(part, lang.param_kessel_strike());
+            let point =
+                |h: &Harness<'_, App>| h.get_by_role_and_label(Role::Slider, &name).rect().center();
+            let from = point(&h);
+            let before = author_base(h.state(), device, param);
+            drag(&mut h, from, from + delta);
+            step_until(h.state_mut(), param, |app| {
+                author_base(app, device, param) > before
+            });
+            h.run_steps(6);
+            assert!(point(&h).distance(from + delta) < 2.0, "{name}");
+        }
+    }
+}
+
+#[test]
 fn the_decay_point_edits_the_sounding_model_without_selecting_the_block() {
     use crate::common::{author_base, step_until, ui::drag};
 

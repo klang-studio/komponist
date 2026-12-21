@@ -37,3 +37,49 @@ pub(super) mod circuit {
     pub const DASH: [f32; 2] = [3.0, 3.0];
     pub const TINT: f32 = 0.09;
 }
+
+// Anatomie cross-sections leave the top row for articulation and model switches.
+pub(super) mod shell {
+    pub const KICK: [f32; 4] = [160.0, 61.0, 201.0, 99.0];
+    pub const SNARE: [f32; 4] = [100.0, 91.0, 262.0, 48.0];
+    pub const TOM: [f32; 4] = [128.0, 80.0, 219.0, 79.0];
+    pub const KICK_LABELS: [[f32; 2]; 3] = [[66.0, 55.0], [160.0, 45.0], [286.0, 45.0]];
+    pub const DRUM_LABELS: [[f32; 2]; 3] = [[396.0, 48.0], [140.0, 48.0], [407.0, 119.0]];
+    pub const LABEL_SIZE: [f32; 2] = [76.0, 20.0];
+    // Allow room for the English “Batter head” label inside the selection border.
+    pub const HEAD_WIDTH: f32 = 94.0;
+    pub const LUG: [f32; 2] = [7.0, 12.0];
+    pub const PIVOT: [f32; 2] = [119.0, 160.0];
+    pub const BEATER_RADIUS: f32 = 9.0;
+    pub const BEATER_GAP: f32 = 26.0;
+    pub const STICK_END: [f32; 2] = [344.0, 44.0];
+    pub const MIC_RANGE: [f32; 2] = [384.0, 438.0];
+    pub const HIT_RADIUS: f32 = 11.0;
+    pub const STICK_WIDTH: f32 = 3.0;
+    pub const RIM_WIDTH: f32 = 2.0;
+    pub const OUTLINE: f32 = 1.0;
+}
+
+// Anatomie cymbal sections: keep the profile, stick and stand clear of both overlays.
+pub(super) mod metal {
+    pub const CENTER: f32 = 226.0;
+    pub const SHOULDER: f32 = 105.0;
+    // Radius, height at the rim relative to the shoulder, bell radius and rise.
+    pub const RIDE: [f32; 4] = [190.0, 15.0, 36.0, 23.0];
+    pub const CRASH: [f32; 4] = [171.0, 23.0, 17.0, 11.0];
+    pub const HATS: [f32; 4] = [122.0, 9.0, 18.0, 7.0];
+    pub const LIFT: f32 = 19.0;
+    pub const GAP: f32 = 5.0;
+    pub const STAND_BASE: f32 = 183.0;
+    pub const GRIP: [f32; 2] = [448.0, 65.0];
+    pub const STICK: [f32; 2] = [383.0, 48.0];
+    pub const PLATE: [f32; 2] = [121.0, 149.0];
+    pub const OPENING: [f32; 2] = [409.0, 112.0];
+    pub const BELL: [f32; 2] = [226.0, 52.0];
+    pub const BRIGHTNESS: [f32; 2] = [136.0, 61.0];
+    pub const BRIGHTNESS_WIDTH: f32 = 96.0;
+    pub const PIN: f32 = 3.0;
+    pub const BOW_STEPS: usize = 20;
+    pub const BELL_STEPS: usize = 16;
+    pub const GUIDE: [f32; 2] = [2.0, 3.0];
+}
