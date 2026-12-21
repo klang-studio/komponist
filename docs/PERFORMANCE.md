@@ -653,6 +653,36 @@ time as a percentage of one core fell from 1.06% to 0.80% for Steel, 1.79% to 1.
 to 1.13% for Lead and 1.20% to 0.90% for Bass. Stereo sample checksums matched for every pair.
 The three Pick stems and the full demo mix from `showcase::render_levels` were byte-identical across builds.
 
+### Separating callback overhead from pacing (#617)
+
+On the same M1 Pro, a local release diagnostic at 8ae0b5332 used the four engine patterns above at
+150 BPM, 48 kHz and 256 frames (5.33 ms per block). The null thread ran the same callback either on
+its normal timer or continuously without waiting. The direct DSP control used the same presets, notes,
+gates and block sizes, with a timed sleep or continuous processing. The empty control retained the
+Steel MIDI clip and removed its instrument. Each case ran paced, continuous, continuous, paced.
+Each run discarded one bar and measured two, giving 1,200 blocks per case and mode.
+
+Temporary timers measured elapsed time inside the audio slot, engine, direct device and CLAP process
+call. The table shows raw block medians in microseconds. The earlier load metric samples a smoothed
+value. Outside CLAP is the median of per-block differences between slot and CLAP times, including
+the host adapter and measurement overhead. Medians need not add up.
+
+| Workload | Paced slot | Paced outside CLAP | Paced direct DSP | Continuous slot | Continuous outside CLAP | Continuous direct DSP |
+|---|---:|---:|---:|---:|---:|---:|
+| MIDI track without instrument | 18.54 | 18.54 | — | 0.92 | 0.92 | — |
+| Steel Strummer | 226.50 | 26.67 | 184.56 | 41.83 | 1.17 | 38.54 |
+| Twelve-String Jangle | 341.21 | 24.12 | 310.46 | 68.67 | 1.21 | 69.08 |
+| Singing Lead | 219.52 | 22.67 | 179.06 | 67.21 | 1.17 | 66.58 |
+| Finger Bass | 236.08 | 24.50 | 165.02 | 61.12 | 1.17 | 55.79 |
+
+With pacing, the median per-block share inside CLAP was 88.1–92.6%. Everything outside CLAP used
+0.43–0.50% of the block budget at the median. One paced Twelve callback exceeded the deadline,
+spending 6.17 of 6.20 ms inside CLAP. Elapsed time includes any preemption inside that call.
+The timer waits themselves were outside the measured intervals. Direct DSP also took roughly
+2.7–4.8 times as long when paced. Comparing continuous DSP to a paced callback therefore overstates
+the cost of hosting. These measurements cannot distinguish core placement, clock speed, cache effects
+or preemption, or establish performance on a real audio device. Keep pacing consistent in comparisons.
+
 ## Bundled devices (#197, #295)
 
 The sixteen shipped devices are CLAP bundles that komponist loads in-process (D11); the bridge hosts
