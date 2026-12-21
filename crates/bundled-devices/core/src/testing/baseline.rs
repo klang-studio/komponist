@@ -66,12 +66,25 @@ fn preset_index(instrument: Effect, name: &str) -> usize {
 }
 
 /// Check a fresh instance against a second render with irregular host blocks.
-pub fn assert_partition(instrument: Effect, name: &str, keys: &[u8], rate: f32) {
+pub fn assert_partition(instrument: Effect, name: &str, keys: &[u8], rate: f32, tolerance: f32) {
     let preset = preset_index(instrument, name);
     let (a, latency, _) = render(instrument, preset, keys, rate, &[128]);
     let (b, other, _) = render(instrument, preset, keys, rate, &[1, 32, 73, 64, 256, 512]);
     assert_eq!(latency, other);
-    assert_same(&a, &b, name);
+    if tolerance == 0. {
+        assert_same(&a, &b, name);
+    } else {
+        let max_error = a
+            .iter()
+            .flatten()
+            .zip(b.iter().flatten())
+            .map(|(x, y)| (x - y).abs())
+            .fold(0.0_f32, f32::max);
+        assert!(
+            max_error <= tolerance,
+            "{name}: maximum sample error {max_error}"
+        );
+    }
 }
 
 /// Warm up, then time five independent renders. The timed interval excludes

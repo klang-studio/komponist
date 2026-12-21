@@ -252,6 +252,7 @@ fn resampled_ensemble_ignores_host_partitions() {
         "Quartet Desk",
         &[43, 50, 57],
         44_100.,
+        0.,
     );
 }
 
