@@ -74,20 +74,33 @@ pub(super) fn draw(
             .filter(|(i, _)| visible.is_none_or(|v| v.contains(i)))
             .map(|(i, labels)| (i, layout.label(labels, lang).unwrap_or_default()))
             .collect();
-        let cols = komponist_plugin_contract::native_layout::slider_metrics::tab_columns(
-            names.len(),
-            list.tab_sets.is_some(),
-        );
-        let well = tabs(
-            ui,
-            card,
-            &selector.key,
-            (&names, cols),
-            option,
-            palette,
-            rect,
-        );
-        rect.min.y = well.bottom() + m::TAB_GAP;
+        if list.canvas_navigation {
+            if let Some((_, name)) = names.iter().find(|(i, _)| *i == option) {
+                ui.painter().text(
+                    pos2(x(rect, m::NAME_X), rect.top() + m::HEADER * 0.5),
+                    Align2::LEFT_CENTER,
+                    name,
+                    fonts::font_id(&typography::SMALL),
+                    color32(palette.base),
+                );
+            }
+            rect.min.y += m::HEADER;
+        } else {
+            let cols = komponist_plugin_contract::native_layout::slider_metrics::tab_columns(
+                names.len(),
+                list.tab_sets.is_some(),
+            );
+            let well = tabs(
+                ui,
+                card,
+                &selector.key,
+                (&names, cols),
+                option,
+                palette,
+                rect,
+            );
+            rect.min.y = well.bottom() + m::TAB_GAP;
+        }
     }
     let height = rect.height() / sections.len().max(1) as f32;
     for (index, section) in sections.iter().enumerate() {

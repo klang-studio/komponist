@@ -309,6 +309,18 @@ fn malformed_shapes_are_rejected() {
         },
     ));
     rejects(target("strike", Action::Audition { key: 128 }));
+    for options in [
+        vec!["one".into()],
+        vec!["one".into(), "not a label key".into()],
+    ] {
+        rejects(target(
+            "choice",
+            Action::Dropdown {
+                param_id: 7,
+                options,
+            },
+        ));
+    }
     rejects(target(
         "model",
         Action::Set {

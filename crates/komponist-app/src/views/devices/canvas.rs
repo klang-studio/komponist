@@ -295,6 +295,42 @@ fn draw_frame(
     for shape in &frame.shapes {
         scene.paint(&painter, shape, place, 1.0);
     }
+    // Host widgets go above the device drawing. Keep popups outside the canvas clip.
+    for target in &targets {
+        let TargetAction::Dropdown { param_id, options } = target.action else {
+            continue;
+        };
+        let Some(param) = card.params.iter().find(|p| p.wire == *param_id) else {
+            continue;
+        };
+        let bounds = Rect::from_points(&target.outline).intersect(target.clip);
+        if !bounds.is_positive() {
+            continue;
+        }
+        let Some(name) = (scene.label)(target.label) else {
+            continue;
+        };
+        use komponist_ui::widgets::dropdown::{Dropdown, Item};
+        let Some(items) = options
+            .iter()
+            .map(|key| (scene.label)(key).map(Item::new))
+            .collect::<Option<Vec<_>>>()
+        else {
+            continue;
+        };
+        let mut selected = card.wire_value(param, param.value).round() as usize;
+        if selected >= items.len() {
+            continue;
+        }
+        let dropdown = Dropdown::new(name, &mut selected, &items)
+            .id(id.with(("target", target.id)))
+            .width(bounds.width());
+        let response = ui.put(bounds, dropdown);
+        let change = response
+            .changed()
+            .then(|| card.value_at_wire(param, selected as f64));
+        super::cells::choice_touch(ui, out, card, param, &response, change);
+    }
     if scene.moving.get() || channels.values().any(|channel| channel.changed) {
         ui.ctx().request_repaint();
     }

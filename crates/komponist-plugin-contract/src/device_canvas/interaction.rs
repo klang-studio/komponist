@@ -116,6 +116,8 @@ pub enum Action {
     /// A click or Space flips a Boolean parameter between 0 and 1, one undo step; the
     /// target reads as a checkbox, checked while the parameter is on.
     Toggle { param_id: u32 },
+    /// Reserve a rectangle for a host dropdown. Option label keys are in zero-based wire order.
+    Dropdown { param_id: u32, options: Vec<String> },
     /// A click plays this MIDI key on the device, as the browser's audition does.
     Audition { key: u8 },
     /// A drag edits one or two parameters as one gesture and one undo step; the arrow keys
@@ -139,6 +141,10 @@ impl Action {
         match self {
             Self::Describe { reading } => reading.as_ref().is_none_or(|v| v.valid(coordinate)),
             Self::Select { selector, .. } => canvas_key(selector),
+            Self::Dropdown { options, .. } => {
+                (2..=crate::native_layout::MAX_SELECTION_OPTIONS).contains(&options.len())
+                    && options.iter().all(|key| canvas_key(key))
+            }
             Self::Set { value, .. } => value.is_finite(),
             Self::Toggle { .. } | Self::PartMenu => true,
             Self::SelectPad { pad, selection } => {
@@ -168,7 +174,9 @@ impl Action {
             | Self::SelectPad { .. }
             | Self::Describe { .. }
             | Self::PartMenu => [None, None],
-            Self::Set { param_id, .. } | Self::Toggle { param_id } => [Some(*param_id), None],
+            Self::Dropdown { param_id, .. }
+            | Self::Set { param_id, .. }
+            | Self::Toggle { param_id } => [Some(*param_id), None],
             Self::Drag { x, y } => [x.map(|axis| axis.param_id), y.map(|axis| axis.param_id)],
         };
         ids.into_iter().flatten()

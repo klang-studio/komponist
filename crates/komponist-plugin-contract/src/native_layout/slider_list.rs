@@ -58,7 +58,12 @@ fn most_shown(rows: &[super::SliderRow]) -> usize {
 fn fits(list: &super::SliderList, tabs: usize, rows: u8) -> bool {
     use slider_metrics::{HEADER, ROW};
     let fits_option = |sections: &[super::SliderSection], count| {
-        let room = cell_height(rows) - slider_metrics::tabs_height(count, list.tab_sets.is_some());
+        let room = cell_height(rows)
+            - if list.canvas_navigation {
+                HEADER
+            } else {
+                slider_metrics::tabs_height(count, list.tab_sets.is_some())
+            };
         let tallest = sections
             .iter()
             .map(|section| {
@@ -133,7 +138,8 @@ impl NativeLayout {
             .as_ref()
             .ok_or(LayoutError::Invalid("missing slider list"))?;
         check(
-            cell.param_id.is_none()
+            (!list.canvas_navigation || (cell.selector.is_some() && list.tab_sets.is_none()))
+                && cell.param_id.is_none()
                 && cell.labels.is_none()
                 && cell.graph.is_none()
                 && cell.canvas.is_none()
@@ -249,6 +255,7 @@ mod tests {
 
     fn list(rows: Vec<SliderRow>, labels: bool, min_rows: u8) -> SliderList {
         SliderList {
+            canvas_navigation: false,
             tab_sets: None,
             sections: vec![vec![SliderSection {
                 part: None,

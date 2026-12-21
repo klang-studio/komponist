@@ -55,8 +55,10 @@ pub const CAP_SLIDER_TAB_SETS: &str = "slider-tab-sets";
 /// Parameter groups with factory part presets (#579): parts the host loads and saves on their
 /// own.
 pub const CAP_PARAM_GROUPS: &str = "param-groups";
+/// A persistent segmented enum in the device frame.
+pub const CAP_HEADER_CHOICE: &str = "header-choice";
 /// Capabilities one document requires: room for every capability above.
-pub const MAX_CAPABILITIES: usize = 16;
+pub const MAX_CAPABILITIES: usize = 18;
 /// Value tables in one document.
 pub const MAX_VALUE_TABLES: usize = 8;
 /// Entries of one value table.
@@ -596,8 +598,9 @@ pub struct LiveSource {
     pub channels: Vec<String>,
 }
 
-/// Texts a canvas's display list may name.
-pub const MAX_CANVAS_LABELS: usize = 64;
+/// Texts a canvas's display list may name, including distinct visible captions and
+/// accessible names for multi-mode controls. The document byte limit still applies.
+pub const MAX_CANVAS_LABELS: usize = 96;
 
 /// Selection and carrier styling for a host-rendered FM diagram.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
@@ -1270,6 +1273,9 @@ pub struct SliderTabSets {
 /// draws as tabs above the sections.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct SliderList {
+    /// A canvas selects the option. Show its heading instead of a second tab bar.
+    #[serde(default)]
+    pub canvas_navigation: bool,
     pub tab_sets: Option<SliderTabSets>,
     /// One list of sections per option of the followed selector, else exactly one.
     pub sections: Vec<Vec<SliderSection>>,
@@ -1457,10 +1463,20 @@ pub struct ControllerLabel {
     pub labels: Labels,
 }
 
+/// A zero-based enum with localized labels in parameter order and a display permutation.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct HeaderChoice {
+    pub param_id: u32,
+    pub labels: Labels,
+    pub options: Vec<Labels>,
+    pub order: Vec<usize>,
+}
+
 /// A parsed native descriptor. The raw IPC payload is bounded and parsed independently on
 /// both sides before use. Parameter bindings must also pass `validate_params` for the inventory.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct NativeLayout {
+    pub header_choice: Option<HeaderChoice>,
     pub default_locale: String,
     locales: Vec<String>,
     pub pages: Vec<Page>,
@@ -1643,6 +1659,7 @@ impl NativeLayout {
         let mut slider_lists_supported = false;
         let mut tab_sets_supported = false;
         let mut param_groups_supported = false;
+        let mut header_supported = false;
         if let Some(caps) = value.get("required_capabilities") {
             let caps = caps
                 .as_array()
@@ -1674,6 +1691,7 @@ impl NativeLayout {
                         | CAP_DEVICE_CANVAS
                         | CAP_OPTION_VARIANTS
                         | CAP_SLIDER_LISTS
+                        | CAP_HEADER_CHOICE
                         | CAP_SLIDER_TAB_SETS
                         | CAP_PARAM_GROUPS
                 )
@@ -1695,12 +1713,18 @@ impl NativeLayout {
             device_canvas_supported = seen.contains(CAP_DEVICE_CANVAS);
             option_variants_supported = seen.contains(CAP_OPTION_VARIANTS);
             slider_lists_supported = seen.contains(CAP_SLIDER_LISTS);
+            header_supported = seen.contains(CAP_HEADER_CHOICE);
             tab_sets_supported = seen.contains(CAP_SLIDER_TAB_SETS);
             param_groups_supported = seen.contains(CAP_PARAM_GROUPS);
         }
         check(
             !param_lists_supported || value_tables_supported,
             "parameter lists require value tables",
+        )?;
+        check(
+            header_supported == value.get("header_choice").is_some_and(Value::is_object)
+                && (header_supported || value.get("header_choice").is_none()),
+            "header choice capability",
         )?;
         let tables = value.get("value_tables");
         check(
@@ -2283,6 +2307,25 @@ impl NativeLayout {
                 && locales.contains(&self.default_locale.to_ascii_lowercase()),
             "locale tags",
         )?;
+        if let Some(choice) = &self.header_choice {
+            let count = choice.options.len();
+            check(
+                (2..=8).contains(&count)
+                    && choice.order.len() == count
+                    && choice
+                        .order
+                        .iter()
+                        .copied()
+                        .collect::<BTreeSet<_>>()
+                        .into_iter()
+                        .eq(0..count),
+                "header choice order",
+            )?;
+            self.validate_labels(&choice.labels, &locales, true)?;
+            for labels in &choice.options {
+                self.validate_labels(labels, &locales, true)?;
+            }
+        }
         if let Some(bank) = &self.pad_bank {
             self.validate_pad_bank(bank, &locales)?;
         } else {
@@ -3564,6 +3607,22 @@ impl NativeLayout {
                 "author ID map inventory mismatch",
             )?;
         }
+        if let Some(choice) = &self.header_choice {
+            let param = ids
+                .get(&choice.param_id)
+                .ok_or(LayoutError::Invalid("unknown header parameter"))?;
+            check(
+                param.flags & (param_flags::STEPPED | param_flags::ENUM)
+                    == param_flags::STEPPED | param_flags::ENUM
+                    && param.flags
+                        & (param_flags::HIDDEN | param_flags::READ_ONLY | param_flags::BYPASS)
+                        == 0
+                    && param.min == 0.0
+                    && param.max == f64::from(param.step_count)
+                    && param.step_count as usize == choice.options.len() - 1,
+                "header enum inventory",
+            )?;
+        }
         for alternate in self.parameter_alternates() {
             let toggle = ids
                 .get(&alternate.when)
@@ -3869,6 +3928,11 @@ impl NativeLayout {
     /// has some (a cell, a variant, a band control, then an alternate), `None` for the CLAP name.
     /// It names the parameter in every view; a cell's `card_labels` only change the card.
     pub fn parameter_labels(&self, id: u32) -> Option<&Labels> {
+        if let Some(header) = &self.header_choice
+            && header.param_id == id
+        {
+            return Some(&header.labels);
+        }
         self.pages
             .iter()
             .flat_map(|page| &page.cells)
@@ -4112,6 +4176,30 @@ mod tests {
             decode(&document),
             Err(LayoutError::Invalid("controller kinds"))
         );
+    }
+
+    #[test]
+    fn header_choice_requires_an_enum_and_an_exact_permutation() {
+        let mut document: Value = serde_json::from_slice(EXAMPLE).unwrap();
+        document["header_choice"] = serde_json::json!({"param_id":8,"order":[1,0],
+            "labels":{"en":"Range","de":"Bereich"},"options":[{"en":"Low","de":"Tief"},{"en":"High","de":"Hoch"}]});
+        let parse = |v: &Value| NativeLayout::parse(&serde_json::to_vec(v).unwrap());
+        assert!(parse(&document).is_err());
+        document["required_capabilities"] = serde_json::json!([CAP_HEADER_CHOICE]);
+        let layout = parse(&document).unwrap();
+        let flags = param_flags::STEPPED | param_flags::ENUM;
+        let mut params = [
+            parameter(42, 1., 0, 0),
+            parameter(7, 2., 2, flags),
+            parameter(8, 1., 1, flags),
+        ];
+        layout.validate_params(&params).unwrap();
+        params[2].flags |= param_flags::READ_ONLY;
+        assert!(layout.validate_params(&params).is_err());
+        for order in [[0, 0], [0, 2]] {
+            document["header_choice"]["order"] = serde_json::json!(order);
+            assert!(parse(&document).is_err());
+        }
     }
 
     #[test]
