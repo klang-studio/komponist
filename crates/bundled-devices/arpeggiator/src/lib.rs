@@ -205,7 +205,7 @@ struct Arp {
     down: [u128; 16],
     /// Steps played since the chord started.
     step: u32,
-    rng: u32,
+    rng: klang_dsp::rng::Rng,
     sounding: Option<Sounding>,
     /// Tick of the next step.
     next_tick: f64,
@@ -236,7 +236,7 @@ impl Arp {
             sorted: [0; MAX_HELD],
             down: [0; 16],
             step: 0,
-            rng: RNG_SEED,
+            rng: klang_dsp::rng::Rng::new(RNG_SEED),
             sounding: None,
             next_tick: 0.0,
             expected: 0.0,
@@ -333,15 +333,6 @@ impl Arp {
         }
     }
 
-    fn random(&mut self) -> u32 {
-        let mut x = self.rng;
-        x ^= x << 13;
-        x ^= x >> 17;
-        x ^= x << 5;
-        self.rng = x;
-        x
-    }
-
     /// The note of the current step, `None` when the pattern is empty or the note is out of range.
     fn pick(&mut self) -> Option<(u8, u8, u8)> {
         if self.count == 0 {
@@ -356,7 +347,7 @@ impl Arp {
                 let i = self.step % cycle;
                 if i < total { i } else { cycle - i }
             }
-            Mode::Random => self.random() % total,
+            Mode::Random => self.rng.next_u32() % total,
         };
         self.step = self.step.wrapping_add(1);
         let (index, octave) = ((e % self.count as u32) as usize, e / self.count as u32);
@@ -537,7 +528,7 @@ impl EventProcessor for Arp {
     fn reset(&mut self) {
         self.clear_notes();
         self.step = 0;
-        self.rng = RNG_SEED;
+        self.rng = klang_dsp::rng::Rng::new(RNG_SEED);
         self.sounding = None;
         self.started = false;
     }

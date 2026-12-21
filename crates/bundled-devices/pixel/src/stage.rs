@@ -2,6 +2,7 @@
 //! (sample and hold) → the chip character's fixed stages → low pass. The volume follows in the
 //! engine.
 
+use klang_dsp::rng::Rng;
 use komponist_device_core::dsp::flush;
 
 use crate::params::chip;
@@ -78,7 +79,7 @@ pub struct Stage {
     lpf: [OnePole; 2],
     lp1: [Tpt; 2],
     lp2: [Tpt; 2],
-    hiss: u32,
+    hiss: Rng,
     activity: f32,
 }
 
@@ -104,7 +105,7 @@ impl Stage {
             lpf: Default::default(),
             lp1: Default::default(),
             lp2: Default::default(),
-            hiss: 0x1234_5678,
+            hiss: Rng::new(0x1234_5678),
             activity: 0.0,
         };
         stage.update();
@@ -120,7 +121,7 @@ impl Stage {
         self.lpf = Default::default();
         self.lp1 = Default::default();
         self.lp2 = Default::default();
-        self.hiss = 0x1234_5678;
+        self.hiss = Rng::new(0x1234_5678);
         self.activity = 0.0;
     }
 
@@ -197,10 +198,7 @@ impl Stage {
                 // The home computer's output stage saturates mildly.
                 chip::HOME => y = (1.4 * y).tanh() / 1.4,
                 chip::HANDHELD => {
-                    self.hiss ^= self.hiss << 13;
-                    self.hiss ^= self.hiss >> 17;
-                    self.hiss ^= self.hiss << 5;
-                    let noise = (self.hiss as f32 / u32::MAX as f32) * 2.0 - 1.0;
+                    let noise = self.hiss.rounded_bipolar();
                     y += noise * HISS * self.activity;
                 }
                 _ => {}

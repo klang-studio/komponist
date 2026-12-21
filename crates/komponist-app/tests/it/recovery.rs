@@ -859,7 +859,8 @@ fn panic_child() {
     recovery::install_panic_hook(app.recovery_panic_handle().unwrap());
     app.dispatch(Action::Edit(EditAction::NewMidiTrack));
     let mut h = harness(app);
-    h.run_steps(1);
+    // Let the writer prepare the entry without advancing the clock to the first autosave.
+    wait(&mut h, &clock, Duration::ZERO);
     assert!(copies(&dir).is_empty(), "nothing written before the panic");
     panic!("recovery test: the UI thread panics");
 }

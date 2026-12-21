@@ -63,7 +63,7 @@ pub fn dsp() -> Box<dyn Dsp> {
     Box::new(Wind::default())
 }
 fn output_smoothing(sr: f32) -> f32 {
-    1. - (-1. / (0.005 * sr)).exp()
+    1. - komponist_device_core::dsp::smooth_coeff(0.005, 1, sr)
 }
 
 impl Default for Wind {
