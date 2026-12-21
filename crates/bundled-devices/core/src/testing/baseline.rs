@@ -102,19 +102,43 @@ pub fn report(instrument: Effect, name: &str, keys: &[u8]) {
             assert_same(&reference, &audio, &label);
         }
         times.sort_unstable();
-        for (i, samples) in reference.iter().enumerate() {
-            let mut digest = DefaultHasher::new();
-            for sample in samples {
-                digest.write_u32(sample.to_bits());
-            }
-            println!(
-                "audio {label} ch={i} latency={latency} peak={} rms={} bits={:016x}",
-                peak(samples),
-                rms(samples),
-                digest.finish()
-            );
-        }
+        fingerprint(&label, &reference, latency);
         let ns = times[2].as_secs_f64() * 1e9 / reference[0].len() as f64;
         println!("timing {label} median_ns_per_frame={ns:.2}");
+    }
+}
+
+fn fingerprint(label: &str, reference: &Stereo, latency: u32) {
+    for (i, samples) in reference.iter().enumerate() {
+        let mut digest = DefaultHasher::new();
+        for sample in samples {
+            digest.write_u32(sample.to_bits());
+        }
+        println!(
+            "audio {label} ch={i} latency={latency} peak={} rms={} bits={:016x}",
+            peak(samples),
+            rms(samples),
+            digest.finish()
+        );
+    }
+}
+
+/// Check the full stereo response, including the wet tail after the direct impulse.
+pub fn report_impulse(effect: Effect, name: &str) {
+    let preset = preset_index(effect, name);
+    for rate in [44_100., 48_000., 88_200., 96_000., 192_000.] {
+        let label = format!("{} {name} {rate}", effect.spec.catalog.id);
+        let input = super::impulse(frames(1., rate));
+        let mut dsp = effect.preset(rate, preset);
+        let reference = super::play(&mut *dsp, &input, 128, &[]);
+        let mut other = effect.preset(rate, preset);
+        let replay = super::play(&mut *other, &input, 73, &[]);
+        assert_eq!(dsp.latency(), other.latency());
+        assert_same(&reference, &replay, &label);
+        for channel in &reference {
+            assert!(channel.iter().all(|v| v.is_finite()));
+            assert!(peak(&channel[frames(0.1, rate)..]) > 1e-6);
+        }
+        fingerprint(&label, &reference, dsp.latency());
     }
 }

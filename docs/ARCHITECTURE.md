@@ -1048,8 +1048,20 @@ operations, pan/balance and meter math. These blocks are independent of product 
 mapping. Fader taper/formatting belong to model/UI code; export dither/quantization and runtime
 PDC delay storage belong to the engine. Realtime thread setup belongs to audio/RT helpers.
 `klang-synth`, from the same repository and `rev`, holds opt-in synth blocks built on `klang-dsp`
-(first a cyclic LFO core); only device and plugin crates may link it, while app, UI, plugin hosting,
-engine, model and the processor/plugin-API/device-DSP contracts must not (`scripts/check-device-boundary.py`).
+including cyclic LFOs and waveguide phase compensation. Only device and plugin crates may link it.
+The app, UI, plugin hosting, engine, model and processor/plugin-API/device-DSP contracts stay
+independent of it (`scripts/check-device-boundary.py`).
+
+The shared processing kernels are allocation-free. Devices allocate their own delay lines and
+resampler tables at activation. They choose the ring index origin, interpolation order, rate clock,
+window, feedback normalization and latency. Prepare cubic weights at tuning changes when the delay
+is constant. The same four-point polynomial can round differently if its scale factor moves, so
+check the rendered feedback loop after replacing a tap. Preserve the seed and conversion to float
+when sharing a noise generator. Keep precision-sensitive coefficient design in the device when it
+requires double precision, then pass normalized coefficients to the shared filter state.
+
+See [the DSP comparison procedure](PERFORMANCE.md#modelling-device-comparisons) for same-machine
+checks before and after a migration.
 
 ## 11. Verification
 

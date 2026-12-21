@@ -197,6 +197,7 @@ fn patterns_walk_the_held_notes() {
     let a = keys("Zufall", 2.0, &chord());
     let b = keys("Zufall", 2.0, &chord());
     assert_eq!(a, b);
+    assert_eq!(a[..12], [79, 60, 67, 64, 64, 72, 76, 64, 72, 76, 67, 60]);
     assert!(a.iter().all(|k| [60, 64, 67, 72, 76, 79].contains(k)));
     assert!(a.iter().collect::<std::collections::BTreeSet<_>>().len() > 3);
 }

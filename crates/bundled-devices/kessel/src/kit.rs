@@ -412,7 +412,13 @@ impl Bus {
             let from = self.size_fade.weight(i);
             for (k, v) in y.iter_mut().enumerate() {
                 let line = &self.lines[k];
-                let tap = |l: usize| line[(self.pos[k] + line.len() - l) % line.len()];
+                // Both lengths are clamped below capacity at setup. A tap can
+                // wrap only once, including during size crossfades.
+                let pos = self.pos[k];
+                let tap = |delay: usize| {
+                    let end = if pos < delay { pos + line.len() } else { pos };
+                    line[end - delay]
+                };
                 let (raw, damp) = if from > 0.0 {
                     let (a, b) = (tap(self.len[k]), tap(self.from_len[k]));
                     let (da, db) = (self.damp[k], self.from_damp[k]);
@@ -432,7 +438,7 @@ impl Bus {
                 let w = self.pos[k];
                 let sign = if k % 2 == 0 { 1.0 } else { -1.0 };
                 self.lines[k][w] = h[k] * s + x * sign * 0.35;
-                self.pos[k] = (w + 1) % len;
+                self.pos[k] = if w + 1 == len { 0 } else { w + 1 };
             }
             let l = y[0] + y[2] + y[4] + y[6];
             let r = y[1] + y[3] + y[5] + y[7];

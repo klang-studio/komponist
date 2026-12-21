@@ -1,6 +1,7 @@
 //! Small building blocks: random numbers, RBJ biquads, the Simper state-variable filter, a
 //! one-pole smoother and level helpers. All allocation-free.
 
+use klang_dsp::biquad::{Biquad as FilterState, BiquadCoefs};
 use std::f64::consts::PI as PI64;
 
 /// xorshift32: deterministic per object, so a project renders the same every time.
@@ -47,16 +48,18 @@ pub fn semis(st: f32) -> f32 {
     (st * (std::f32::consts::LN_2 / 12.0)).exp()
 }
 
-/// A transposed direct-form-II biquad with RBJ designs.
-#[derive(Clone, Copy, Default, Debug)]
+/// Keep the double-precision design used for low-frequency resonances.
+/// Only the normalized coefficients and the processing state are f32.
+#[derive(Clone, Copy, Debug)]
 pub struct Biquad {
-    b0: f32,
-    b1: f32,
-    b2: f32,
-    a1: f32,
-    a2: f32,
-    z1: f32,
-    z2: f32,
+    coefs: BiquadCoefs,
+    state: FilterState,
+}
+
+impl Default for Biquad {
+    fn default() -> Self {
+        Self::raw([0.; 3], [0.; 2])
+    }
 }
 
 impl Biquad {
@@ -97,28 +100,17 @@ impl Biquad {
                 )
             }
         };
-        Biquad {
-            b0: (b0 / a0) as f32,
-            b1: (b1 / a0) as f32,
-            b2: (b2 / a0) as f32,
-            a1: (a1 / a0) as f32,
-            a2: (a2 / a0) as f32,
-            z1: 0.0,
-            z2: 0.0,
-        }
+        Self::raw(
+            [(b0 / a0) as f32, (b1 / a0) as f32, (b2 / a0) as f32],
+            [(a1 / a0) as f32, (a2 / a0) as f32],
+        )
     }
 
-    /// From normalized coefficients `b` and `a1`, `a2`.
-    #[cfg(test)]
-    pub const fn raw(b: [f32; 3], a: [f32; 2]) -> Self {
-        Biquad {
-            b0: b[0],
-            b1: b[1],
-            b2: b[2],
-            a1: a[0],
-            a2: a[1],
-            z1: 0.0,
-            z2: 0.0,
+    /// From normalized numerator and denominator coefficients.
+    pub fn raw([b0, b1, b2]: [f32; 3], [a1, a2]: [f32; 2]) -> Self {
+        Self {
+            coefs: BiquadCoefs { b0, b1, b2, a1, a2 },
+            state: FilterState::default(),
         }
     }
 
@@ -141,33 +133,20 @@ impl Biquad {
 
     /// New coefficients, keeping the state (for parameter changes while ringing).
     pub fn retune(&mut self, other: Biquad) {
-        let (z1, z2) = (self.z1, self.z2);
-        *self = other;
-        self.z1 = z1;
-        self.z2 = z2;
+        self.coefs = other.coefs;
     }
 
     #[inline]
     pub fn run(&mut self, x: f32) -> f32 {
-        let y = self.b0 * x + self.z1;
-        self.z1 = self.b1 * x - self.a1 * y + self.z2;
-        self.z2 = self.b2 * x - self.a2 * y;
-        y
+        self.state.tick(x, &self.coefs)
     }
 
     pub fn reset(&mut self) {
-        self.z1 = 0.0;
-        self.z2 = 0.0;
+        self.state.reset();
     }
 
-    /// Flushes a state that has decayed into the subnormal range.
     pub fn flush(&mut self) {
-        if self.z1.abs() < 1e-20 {
-            self.z1 = 0.0;
-        }
-        if self.z2.abs() < 1e-20 {
-            self.z2 = 0.0;
-        }
+        self.state.flush_denormals();
     }
 }
 

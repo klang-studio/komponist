@@ -191,3 +191,20 @@ pub(super) fn spectrum(x: &[f32]) -> Vec<f64> {
     fft(&mut re, &mut im);
     (0..n / 2).map(|i| re[i] * re[i] + im[i] * im[i]).collect()
 }
+
+#[test]
+#[ignore = "same-machine DSP comparison"]
+fn dsp_baseline() {
+    use komponist_device_core::testing::{Effect, baseline};
+    const NAME: &str = "Minor Arp";
+    let device = Effect::new(&crate::SPEC, || {
+        let index = crate::presets::LIST
+            .iter()
+            .position(|p| p.name == NAME)
+            .unwrap();
+        Box::new(Pixel::with_data(
+            crate::presets::preset_data(index).unwrap(),
+        ))
+    });
+    baseline::report(device, NAME, &[60, 64, 67]);
+}
