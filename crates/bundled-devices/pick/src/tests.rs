@@ -614,3 +614,13 @@ fn clearing_notes_preserves_the_host_beat() {
     s.activate(48000.);
     assert_eq!(s.beats, None);
 }
+
+#[test]
+#[ignore = "same-machine DSP comparison"]
+fn dsp_baseline() {
+    use komponist_device_core::testing::{Effect, baseline};
+    let device = Effect::new(&crate::SPEC, crate::dsp);
+    baseline::report(device, "Steel Strummer", &[52, 59, 64]);
+    baseline::report(device, "Crunch Rhythm", &[45, 52, 57]);
+    baseline::report(device, "Finger Bass", &[33, 40]);
+}

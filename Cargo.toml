@@ -102,8 +102,8 @@ nice-plug = { git = "https://github.com/klang-studio/nice-plug", rev = "00823b45
 # Public DSP library, pinned to one commit. To work on both locally, see docs/INSTALL.md.
 # klang-synth (opt-in synth blocks, plugins only) lives in the same repository and must share the
 # `rev`, otherwise cargo builds two incompatible klang-dsp packages.
-klang-dsp = { git = "https://github.com/klang-studio/klang-dsp", rev = "444518932e66420e1215dffcfa86f6a9c5f6f370" }
-klang-synth = { git = "https://github.com/klang-studio/klang-dsp", rev = "444518932e66420e1215dffcfa86f6a9c5f6f370" }
+klang-dsp = { git = "https://github.com/klang-studio/klang-dsp", rev = "deb20c231e8728c988e65d87f2f4b3b4e3f730e7" }
+klang-synth = { git = "https://github.com/klang-studio/klang-dsp", rev = "deb20c231e8728c988e65d87f2f4b3b4e3f730e7" }
 libm = "0.2"
 
 # UI (egui/eframe 0.38 family; versions must move together).

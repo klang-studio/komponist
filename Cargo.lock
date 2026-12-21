@@ -2618,7 +2618,7 @@ dependencies = [
 [[package]]
 name = "klang-dsp"
 version = "0.1.0"
-source = "git+https://github.com/klang-studio/klang-dsp?rev=444518932e66420e1215dffcfa86f6a9c5f6f370#444518932e66420e1215dffcfa86f6a9c5f6f370"
+source = "git+https://github.com/klang-studio/klang-dsp?rev=deb20c231e8728c988e65d87f2f4b3b4e3f730e7#deb20c231e8728c988e65d87f2f4b3b4e3f730e7"
 dependencies = [
  "libm",
 ]
@@ -2626,7 +2626,7 @@ dependencies = [
 [[package]]
 name = "klang-synth"
 version = "0.1.0"
-source = "git+https://github.com/klang-studio/klang-dsp?rev=444518932e66420e1215dffcfa86f6a9c5f6f370#444518932e66420e1215dffcfa86f6a9c5f6f370"
+source = "git+https://github.com/klang-studio/klang-dsp?rev=deb20c231e8728c988e65d87f2f4b3b4e3f730e7#deb20c231e8728c988e65d87f2f4b3b4e3f730e7"
 dependencies = [
  "klang-dsp",
 ]

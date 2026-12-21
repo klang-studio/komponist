@@ -32,6 +32,7 @@ use komponist_processor::{Event, EventKind, ProcessContext, Processor, StereoIo,
 
 use crate::{Dsp, Spec};
 
+pub mod baseline;
 pub mod features;
 
 /// The sample rate of most tests.
