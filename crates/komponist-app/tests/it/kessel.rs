@@ -521,6 +521,50 @@ fn clap_spread_drags_clear_of_the_envelope() {
 }
 
 #[test]
+fn acoustic_strike_points_follow_the_drum_heads() {
+    use crate::common::{author_base, step_until, ui::drag};
+    for lang in [Lang::De, Lang::En] {
+        let Some((app, device)) = app_with_kessel() else {
+            return;
+        };
+        let mut h = harness(app.with_lang(lang));
+        for (page, part, param, delta) in [
+            (
+                lang.page_kessel_kick(),
+                lang.page_kessel_kick(),
+                "kick_strike",
+                egui::vec2(0.0, -10.0),
+            ),
+            (
+                lang.page_kessel_snare(),
+                lang.page_kessel_snare(),
+                "snare_strike",
+                egui::vec2(-15.0, 0.0),
+            ),
+            (
+                lang.page_kessel_toms(),
+                "Tom 1",
+                "tom1_strike",
+                egui::vec2(-15.0, 0.0),
+            ),
+        ] {
+            click_tab(&mut h, page);
+            let name = lang.param_kessel_qualified(part, lang.param_kessel_strike());
+            let point =
+                |h: &Harness<'_, App>| h.get_by_role_and_label(Role::Slider, &name).rect().center();
+            let from = point(&h);
+            let before = author_base(h.state(), device, param);
+            drag(&mut h, from, from + delta);
+            step_until(h.state_mut(), param, |app| {
+                author_base(app, device, param) > before
+            });
+            h.run_steps(6);
+            assert!(point(&h).distance(from + delta) < 2.0, "{name}");
+        }
+    }
+}
+
+#[test]
 fn the_decay_point_edits_the_sounding_model_without_selecting_the_block() {
     use crate::common::{author_base, step_until, ui::drag};
 

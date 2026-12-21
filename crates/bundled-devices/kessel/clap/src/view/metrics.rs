@@ -37,3 +37,25 @@ pub(super) mod circuit {
     pub const DASH: [f32; 2] = [3.0, 3.0];
     pub const TINT: f32 = 0.09;
 }
+
+// Anatomie cross-sections leave the top row for articulation and model switches.
+pub(super) mod shell {
+    pub const KICK: [f32; 4] = [160.0, 61.0, 201.0, 99.0];
+    pub const SNARE: [f32; 4] = [100.0, 91.0, 262.0, 48.0];
+    pub const TOM: [f32; 4] = [128.0, 80.0, 219.0, 79.0];
+    pub const KICK_LABELS: [[f32; 2]; 3] = [[66.0, 55.0], [160.0, 45.0], [286.0, 45.0]];
+    pub const DRUM_LABELS: [[f32; 2]; 3] = [[396.0, 48.0], [140.0, 48.0], [407.0, 119.0]];
+    pub const LABEL_SIZE: [f32; 2] = [76.0, 20.0];
+    // Allow room for the English “Batter head” label inside the selection border.
+    pub const HEAD_WIDTH: f32 = 94.0;
+    pub const LUG: [f32; 2] = [7.0, 12.0];
+    pub const PIVOT: [f32; 2] = [119.0, 160.0];
+    pub const BEATER_RADIUS: f32 = 9.0;
+    pub const BEATER_GAP: f32 = 26.0;
+    pub const STICK_END: [f32; 2] = [344.0, 44.0];
+    pub const MIC_RANGE: [f32; 2] = [384.0, 438.0];
+    pub const HIT_RADIUS: f32 = 11.0;
+    pub const STICK_WIDTH: f32 = 3.0;
+    pub const RIM_WIDTH: f32 = 2.0;
+    pub const OUTLINE: f32 = 1.0;
+}
