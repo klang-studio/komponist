@@ -15,6 +15,8 @@ pub struct StringVoice {
     h: Pol,
     dc: DcBlock,
     period: f32,
+    open: (u8, u8),
+    released: bool,
     fixed: [f32; 2],
     slide: f32,
     elapsed: u32,
@@ -35,6 +37,8 @@ impl StringVoice {
             h: Pol::new(1024),
             dc: DcBlock::new(5.),
             period: 0.,
+            open: (0, 0),
+            released: false,
             fixed: [0.; 2],
             slide: 0.,
             elapsed: 0,
@@ -52,6 +56,7 @@ impl StringVoice {
         self.h.clear();
         self.dc = DcBlock::new(5.);
         self.played = false;
+        self.released = false;
         self.contact = None;
         self.obstacle = 0.;
         self.tension = 0.;
@@ -92,7 +97,27 @@ impl StringVoice {
             pol.d = (self.period - self.fixed[i]).max(8.);
         }
     }
-    pub fn tune(&mut self, key: u8, fret: u8, p: &Params) {
+    pub fn tune_open(&mut self, key: u8, capo: u8, p: &Params) {
+        self.open = (key, capo);
+        self.tune(key, capo, p);
+    }
+    pub fn make_passive(&mut self, p: &Params) {
+        self.reset();
+        self.tune(self.open.0, self.open.1, p);
+    }
+    pub fn release_finished(&self) -> bool {
+        self.released && self.v.sleeping && self.h.sleeping
+    }
+    // Preserve the current articulation's losses and any slide in progress.
+    pub fn retune(&mut self, ratio: f32) {
+        self.period *= ratio;
+        self.slide *= ratio;
+    }
+    #[cfg(test)]
+    pub fn period(&self) -> f32 {
+        self.period
+    }
+    fn tune(&mut self, key: u8, fret: u8, p: &Params) {
         self.fret = fret;
         let f = p[Tuning] * ((key as f32 - 69. + self.def.detune * 0.01) / 12.).exp2();
         self.period = FS / f;
@@ -117,6 +142,7 @@ impl StringVoice {
         };
         self.tune(s.key, s.fret, p);
         self.played = true;
+        self.released = false;
         self.obstacle = 0.;
         self.contact = None;
         self.elapsed = 0;
@@ -161,7 +187,11 @@ impl StringVoice {
             self.h.excite_after(q, 0.45 * a, lo, hi, delay);
         }
     }
+    pub fn release_after_tail(&mut self) {
+        self.released = true;
+    }
     pub fn damp(&mut self) {
+        self.release_after_tail();
         self.design(
             if self.fret == 0 { 0.22 } else { 0.09 },
             if self.fret == 0 { 0.05 } else { 0.03 },

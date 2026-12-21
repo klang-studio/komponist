@@ -237,7 +237,7 @@ impl Pick {
                 if let Some(c) = e.board.choke(i as u32) {
                     g.motion.frets[c] = -1.;
                     for s in g.strings[c..].iter_mut().step_by(6) {
-                        s.reset();
+                        s.make_passive(&e.p);
                     }
                 }
                 *slot = None;
@@ -254,6 +254,7 @@ impl Dsp for Pick {
     fn activate(&mut self, sr: f32) {
         self.sr = sr;
         self.rate.configure(sr);
+        self.beats = None;
         self.reset();
     }
     fn latency(&self) -> u32 {
@@ -263,7 +264,6 @@ impl Dsp for Pick {
         self.engine.select(true);
         self.addresses.fill(None);
         self.len = 0;
-        self.beats = None;
         self.rate.reset();
     }
     fn is_instrument(&self) -> bool {
@@ -283,11 +283,19 @@ impl Dsp for Pick {
         let (lo, hi) = SPEC.params()[index].range();
         let v = value.clamp(lo, hi) as f32;
         let e = &mut self.engine;
-        if e.p[w] == v {
+        let previous = e.p[w];
+        if previous == v {
             return;
         }
         e.p.0[w as usize] = v;
         match w {
+            W::Tuning => {
+                for guitar in &mut e.guitars {
+                    for string in &mut guitar.strings {
+                        string.retune(previous / v);
+                    }
+                }
+            }
             W::Volume => e.target = undb(v),
             W::Build | W::StringTuning | W::Capo => {
                 self.len = 0;

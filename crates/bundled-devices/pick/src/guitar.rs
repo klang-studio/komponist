@@ -61,7 +61,7 @@ impl Guitar {
         for (i, s) in self.strings.iter_mut().enumerate() {
             let c = i % 6;
             let key = neck.open[c] + neck.capo + s.standard_key() - builds::CLASSICAL[c].key;
-            s.tune(key, neck.capo, p);
+            s.tune_open(key, neck.capo, p);
         }
     }
     pub fn event(&mut self, t: Timed, p: &Params) {
@@ -99,7 +99,7 @@ impl Guitar {
             }
             Event::Muted { velocity } => {
                 self.motion.stroke = Some((c, t.at_us));
-                for s in self.strings[c..].iter_mut().step_by(6) {
+                for (i, s) in self.strings[c..].iter_mut().step_by(6).enumerate() {
                     let key =
                         self.open[c] + self.capo + s.standard_key() - builds::CLASSICAL[c].key;
                     s.start(
@@ -109,10 +109,12 @@ impl Guitar {
                             velocity,
                             offset: 0.,
                             attack: Attack::Pluck(Articulation::Dead),
-                            second: key != self.open[c] + self.capo,
+                            second: i > 0,
                         },
                         p,
                     );
+                    // A muted strum has no note ID and never receives Damp.
+                    s.release_after_tail();
                 }
             }
             Event::Lift { fret, .. } => {
@@ -145,6 +147,9 @@ impl Guitar {
         for s in &mut self.strings {
             if s.played {
                 played += s.tick(0., pitch, p[Wire::Buzz], frame);
+                if s.release_finished() {
+                    s.make_passive(p);
+                }
             } else {
                 passive += s.tick(self.bridge.drive, 1., 0., frame);
             }

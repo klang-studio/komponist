@@ -301,3 +301,99 @@ fn bridge_only_drives_free_strings() {
         assert_eq!(strings[1..].iter().any(|s| s.level() > 0.), resonance > 0.);
     }
 }
+
+#[test]
+fn muted_unison_partner_waits_for_the_second_stroke() {
+    let mut s = Pick::new();
+    set(&mut s, "build", 2.);
+    let g = &mut s.engine.guitars[2];
+    g.event(
+        fretboard::Timed {
+            at_us: 0,
+            course: 5,
+            event: fretboard::Event::Muted { velocity: 100 },
+        },
+        &s.engine.p,
+    );
+    let onset = |voice: &mut string::StringVoice| {
+        (0..512)
+            .find(|&frame| voice.tick(0., 1., 0., frame) != 0.)
+            .unwrap()
+    };
+    let primary = onset(&mut g.strings[5]);
+    let partner = onset(&mut g.strings[11]);
+    assert!(partner.abs_diff(primary + 96) <= 2);
+    for frame in 512..24000 {
+        g.tick(&s.engine.p, 1., frame);
+    }
+    assert!(!g.strings[5].played && !g.strings[11].played);
+}
+
+#[test]
+fn released_and_choked_pairs_return_to_capo_after_the_tail() {
+    for choke in [true, false] {
+        let mut s = Pick::new();
+        set(&mut s, "build", 2.);
+        set(&mut s, "capo", 2.);
+        set(&mut s, "strum", 0.);
+        set(&mut s, "let_ring", 1.);
+        let periods = [0, 6].map(|i| s.engine.guitars[2].strings[i].period());
+        s.note_on(44, 100);
+        s.flush();
+        for _ in 0..2048 {
+            s.engine.tick();
+        }
+        if choke {
+            s.choke_note(Some(44), None, None);
+        } else {
+            s.note_off(44);
+            for _ in 0..48000 {
+                s.engine.tick();
+            }
+            assert!(s.engine.guitars[2].strings[0].played);
+            set(&mut s, "let_ring", 0.);
+            assert!(s.engine.guitars[2].strings[0].played);
+            assert_no_alloc(|| {
+                for _ in 0..48000 {
+                    s.engine.tick();
+                }
+            });
+        }
+        for (i, period) in [0, 6].into_iter().zip(periods) {
+            let voice = &s.engine.guitars[2].strings[i];
+            assert!(!voice.played);
+            assert_eq!(voice.fret, 2);
+            assert_eq!(voice.period(), period);
+        }
+    }
+}
+
+#[test]
+fn tuning_tracks_played_and_passive_strings_without_releasing_notes() {
+    let mut s = Pick::new();
+    set(&mut s, "strum", 0.);
+    s.note_on(42, 100);
+    s.flush();
+    let before = [0, 1].map(|i| s.engine.guitars[0].strings[i].period());
+    set(&mut s, "tuning", 460.);
+    for (i, period) in before.into_iter().enumerate() {
+        let voice = &s.engine.guitars[0].strings[i];
+        assert_eq!(voice.played, i == 0);
+        assert_eq!(voice.fret, if i == 0 { 2 } else { 0 });
+        assert!((voice.period() - period * 440. / 460.).abs() < 0.001);
+    }
+}
+
+#[test]
+fn clearing_notes_preserves_the_host_beat() {
+    let mut s = Pick::new();
+    s.set_transport(Some(0.5));
+    s.choke_note(None, None, None);
+    assert_eq!(s.beats, Some(0.5));
+    for cc in [120, 123] {
+        s.controller(0, cc, 0);
+        assert_eq!(s.beats, Some(0.5));
+    }
+    s.activate(48000.);
+    assert_eq!(s.beats, None);
+}
