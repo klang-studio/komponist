@@ -293,7 +293,73 @@ fn rows(
         let id = ui
             .scope_id()
             .with(("slider_list", card.device, key, row.param_id));
-        slider(ui, out, card, &frame, (id, cy), (p, &name));
+        if let Some(choices) = row_choices(card, p) {
+            use komponist_ui::widgets::dropdown::{Dropdown, Item};
+            let bypass = row.bypass.as_ref().and_then(|b| {
+                let switch = card.params.iter().find(|p| p.wire == b.param_id)?;
+                let label = card
+                    .native_layout
+                    .as_ref()?
+                    .label(&b.labels, komponist_ui::lang(ui.ctx()).code())?;
+                Some((switch, label))
+            });
+            let items: Vec<_> = bypass
+                .iter()
+                .map(|(_, label)| Item::new(label))
+                .chain(choices.iter().map(|name| Item::new(name)))
+                .collect();
+            let offset = usize::from(bypass.is_some());
+            let mut selected = if bypass.is_some_and(|(switch, _)| switch.value >= 0.5) {
+                0
+            } else {
+                card.wire_value(p, p.value).round() as usize + offset
+            };
+            let left = *frame.rail.start();
+            let field = Rect::from_min_max(
+                pos2(left, cy - m::ROW * 0.5),
+                pos2(x(body, m::VALUE_X), cy + m::ROW * 0.5),
+            );
+            let response = ui.put(
+                field,
+                Dropdown::new(&name, &mut selected, &items)
+                    .compact()
+                    .id(id)
+                    .width(field.width()),
+            );
+            ui.painter().text(
+                pos2(x(body, m::NAME_X), cy),
+                Align2::LEFT_CENTER,
+                fitted(ui, &name, &frame.font, frame.name_room),
+                frame.font.clone(),
+                color32(color::TEXT_2),
+            );
+            let change = response.changed().then(|| {
+                selected
+                    .checked_sub(offset)
+                    .map_or(p.value, |index| card.value_at_wire(p, index as f64))
+            });
+            cells::choice_with_switch(
+                ui,
+                out,
+                card,
+                p,
+                &response,
+                change,
+                bypass.map(|(switch, _)| (switch, selected == 0)),
+            );
+        } else {
+            slider(ui, out, card, &frame, (id, cy), (p, &name));
+        }
+    }
+}
+
+/// A flat value table names every CLAP step, starting at zero. Numeric
+/// stepped rows without a table still use the ordinary slider.
+fn row_choices<'a>(card: &Card, p: &'a Param) -> Option<&'a [String]> {
+    let table = card.native_layout.as_ref()?.parameter_value_table(p.wire)?;
+    match &p.info.kind {
+        komponist_model::params::ParamKind::Enum(names) if table.groups.is_empty() => Some(names),
+        _ => None,
     }
 }
 
@@ -355,6 +421,7 @@ fn layout_rows<'a>(
     // The value column comes first, then the rail's least width; the names take what is left.
     let widest_value = visible
         .iter()
+        .filter(|(_, p)| row_choices(card, p).is_none())
         .map(|(_, p)| {
             ui.painter()
                 .layout_no_wrap(p.text_at(p.value), font.clone(), color32(color::TEXT_1))

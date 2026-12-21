@@ -541,6 +541,19 @@ pub(super) fn choice_touch(
     r: &egui::Response,
     change: Option<f64>,
 ) {
+    choice_with_switch(ui, out, card, p, r, change, None);
+}
+
+/// An optional switch changes in the same gesture as its associated choice.
+pub(super) fn choice_with_switch(
+    ui: &Ui,
+    out: &mut Vec<Action>,
+    card: &Card,
+    p: &Param,
+    r: &egui::Response,
+    change: Option<f64>,
+    switch: Option<(&Param, bool)>,
+) {
     let discrete = change.is_some()
         && !komponist_ui::widgets::number_field::wheel_turned(r)
         && card
@@ -550,7 +563,7 @@ pub(super) fn choice_touch(
     if discrete {
         out.push(begin_param(card, p.wire));
     }
-    touch(ui, out, card, p, r, None, false, change);
+    touch_with_switch(ui, out, card, p, r, None, false, change, switch);
     if discrete {
         out.push(Action::Edit(EditAction::EndGesture));
     }
@@ -579,6 +592,31 @@ pub(super) fn touch(
     double_click_resets: bool,
     change: Option<f64>,
 ) {
+    touch_with_switch(
+        cu,
+        out,
+        card,
+        p,
+        r,
+        entry,
+        double_click_resets,
+        change,
+        None,
+    );
+}
+
+#[allow(clippy::too_many_arguments)]
+fn touch_with_switch(
+    cu: &Ui,
+    out: &mut Vec<Action>,
+    card: &Card,
+    p: &Param,
+    r: &egui::Response,
+    entry: Option<String>,
+    double_click_resets: bool,
+    change: Option<f64>,
+    switch: Option<(&Param, bool)>,
+) {
     let t = komponist_ui::lang(cu.ctx());
     let full = full_name(card, p);
     if let Some(description) = described(card, p) {
@@ -605,6 +643,9 @@ pub(super) fn touch(
             |out| {
                 if let Some(plain) = change {
                     set(out, card, p, plain);
+                    if let Some((flag, on)) = switch {
+                        set(out, card, flag, if on { 1. } else { 0. });
+                    }
                 }
             },
         );
@@ -882,6 +923,8 @@ fn knob(
     }
     if cell.widget == WidgetKind::KnobLarge {
         w = w.large();
+    } else if rect.width() >= komponist_ui::widgets::device::cell_width(2) {
+        w = w.horizontal();
     }
     // A knob whose value is not used while a switch is on (makeup under auto-makeup).
     let unused = cell

@@ -1258,8 +1258,37 @@ fn cells_body(
         }
     }
     let choice_defaults = super::cells::choice_defaults(&card.layout);
+    // Only opt-in dropdowns reserve their whole row and lend their two columns
+    // to the preceding knob pair while the driver selects an empty binding.
+    let expanded: Vec<_> = card
+        .native_page()
+        .into_iter()
+        .flat_map(|page| &page.cells)
+        .filter(|cell| cell.expand_knobs)
+        .filter_map(|cell| {
+            let entry = cell.value_variants.first()?;
+            let driver = card.params.iter().find(|p| p.wire == entry.param_id)?;
+            let minimum = card.wire_value(driver, driver.info.range().0);
+            entry
+                .binding_at(card.wire_value(driver, driver.value), minimum)
+                .is_none()
+                .then_some((cell.row, cell.col))
+        })
+        .collect();
     for cell in &page.cells {
-        let rect = cell_rect(cell).translate(origin.to_vec2());
+        let mut rect = cell_rect(cell).translate(origin.to_vec2());
+        if let Some(&(_, end)) = expanded
+            .iter()
+            .find(|&&(row, end)| row == cell.row && (end - 2..=end).contains(&cell.col))
+        {
+            if cell.col == end {
+                continue;
+            }
+            if cell.col == end - 1 {
+                rect = rect.translate(vec2(step, 0.));
+            }
+            rect.max.x += step;
+        }
         if rect.bottom() <= body.bottom() {
             let mut out = Vec::new();
             super::cells::draw_cell(cu, &mut out, card, &palette, cell, rect, &choice_defaults);
