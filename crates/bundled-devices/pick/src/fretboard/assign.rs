@@ -80,8 +80,24 @@ impl Search {
     }
 }
 impl Board {
-    pub(super) fn plan(&self, notes: &mut [Note], reserved: u8) -> Plan {
-        notes.sort_unstable_by_key(|n| (n.key, n.id));
+    // Both endpoints of the playable pitch range increase with the course.
+    // Taking the lowest free course for each ascending pitch therefore leaves
+    // a matching for the remaining notes whenever one exists.
+    fn first_free(&self, key: u8, used: u8) -> Option<usize> {
+        (0..self.neck.count).find(|&c| used & (1 << c) == 0 && self.neck.fret(c, key).is_some())
+    }
+
+    pub(super) fn fits(&self, sorted: &[Note], mut used: u8) -> bool {
+        sorted.iter().all(|note| {
+            let Some(c) = self.first_free(note.key, used) else {
+                return false;
+            };
+            used |= 1 << c;
+            true
+        })
+    }
+
+    pub(super) fn plan(&self, sorted: &[Note], reserved: u8) -> Plan {
         let mut search = Search {
             rows: [Row::default(); 6],
             notes: [Note::default(); 6],
@@ -96,10 +112,13 @@ impl Board {
             .map_or(self.hand, |p| p.min(12))
             .max(self.neck.capo);
         let mut greedy = reserved;
-        for &note in notes.iter() {
+        for &note in sorted {
             let mut choices = [Candidate::default(); 6];
             let mut count = 0;
-            let mut fallback = None;
+            let Some(fallback) = self.first_free(note.key, greedy) else {
+                continue;
+            };
+            greedy |= 1 << fallback;
             for c in 0..self.neck.count {
                 let Some(f) = self.neck.fret(c, note.key) else {
                     continue;
@@ -107,13 +126,8 @@ impl Board {
                 if reserved & (1 << c) != 0 {
                     continue;
                 }
-                // Open pitches and last playable pitches increase together. Earliest free
-                // course therefore leaves a feasible matching for every remaining higher note.
-                if greedy & (1 << c) == 0 && fallback.is_none() {
-                    fallback = Some(c);
-                }
                 let held = self.held(c);
-                let linked = notes.len() == 1 && !matches!(self.attack(c, f), Attack::Pluck(_));
+                let linked = sorted.len() == 1 && !matches!(self.attack(c, f), Attack::Pluck(_));
                 // Scores are in eighths of a fret. Open strings get a
                 // three-quarter fret advantage. Replacing a held note is
                 // expensive unless it is the target of an intentional link.
@@ -124,7 +138,7 @@ impl Board {
                 if held.is_some() && !linked {
                     cost += 160;
                 }
-                if !linked && notes.len() == 1 {
+                if !linked && sorted.len() == 1 {
                     cost += 256;
                 }
                 let mut spread = Span::default().add(f, self.neck.capo);
@@ -142,14 +156,15 @@ impl Board {
                 };
                 count += 1;
             }
-            let Some(c) = fallback else { continue };
-            greedy |= 1 << c;
             choices[..count].sort_unstable_by_key(|x| (x.cost, x.course));
             let row = &mut search.rows[search.len];
             row.len = count.min(4);
             row.choices[..row.len].copy_from_slice(&choices[..row.len]);
-            if notes.len() > 1 && !row.choices[..row.len].iter().any(|a| a.course == c) {
-                row.choices[3] = *choices[..count].iter().find(|a| a.course == c).unwrap();
+            if sorted.len() > 1 && !row.choices[..row.len].iter().any(|a| a.course == fallback) {
+                row.choices[3] = *choices[..count]
+                    .iter()
+                    .find(|a| a.course == fallback)
+                    .unwrap();
             }
             search.notes[search.len] = note;
             search.len += 1;

@@ -250,18 +250,14 @@ impl Board {
         let mut joining = self.stroke.filter(|s| {
             cfg.is_some_and(|p| now.saturating_sub(s.start) <= u64::from(p.window_ms) * 1000)
         });
-        // A pitch with no unused course begins a new gesture. In a
-        // simultaneous batch do this before searching, so its companions
-        // are not silently dropped or assigned against a stale mask.
-        if let Some(stroke) = joining
-            && notes[..len].iter().any(|n| {
-                !(0..self.neck.count)
-                    .any(|c| stroke.used & (1 << c) == 0 && self.neck.fret(c, n.key).is_some())
-            })
-        {
+        let notes = &mut notes[..len];
+        notes.sort_unstable_by_key(|n| (n.key, n.id));
+        // Check the whole batch before committing to the running stroke.
+        // This does not require a second scored chord search.
+        if joining.is_some_and(|stroke| !self.fits(notes, stroke.used)) {
             joining = None;
         }
-        let plan = self.plan(&mut notes[..len], joining.map_or(0, |s| s.used));
+        let plan = self.plan(notes, joining.map_or(0, |s| s.used));
         if plan.mask == 0 {
             return;
         }
@@ -280,7 +276,7 @@ impl Board {
                 }
             }
         }
-        let velocity = notes[..len].iter().map(|n| n.velocity).max().unwrap();
+        let velocity = notes.iter().map(|n| n.velocity).max().unwrap();
         let mut stroke = joining.unwrap_or_else(|| {
             Stroke::new(
                 cfg.unwrap_or_default(),

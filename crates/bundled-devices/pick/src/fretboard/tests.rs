@@ -122,7 +122,8 @@ fn bounded_search_keeps_feasible_chords() {
                     *n = note(b.neck.open[c] + ((seed >> 16) % 21) as u8);
                     n.id = c as u32;
                 }
-                let plan = b.plan(&mut notes[..size], 0);
+                notes[..size].sort_unstable_by_key(|n| (n.key, n.id));
+                let plan = b.plan(&notes[..size], 0);
                 assert_eq!(plan.mask.count_ones() as usize, size);
                 assert!((1..=4usize.pow(size as u32)).contains(&plan.leaves));
             }
@@ -437,4 +438,15 @@ fn keyswitch_latches_until_a_parameter_change() {
             ..
         }
     ));
+}
+
+#[test]
+fn late_notes_competing_for_the_last_free_course_start_a_new_grip() {
+    let mut b = guitar();
+    b.play(0, None, &[note(40)], |_| {});
+    // A2 and B-flat2 both fit only the low E and A courses. With low E
+    // reserved they fit individually, but cannot share the A course.
+    let starts = hits(&mut b, 10_000, None, &[46, 45]);
+    assert_eq!(starts.len(), 2);
+    assert_ne!(starts[0].course, starts[1].course);
 }
