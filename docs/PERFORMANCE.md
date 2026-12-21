@@ -625,18 +625,33 @@ Apple M1 Pro, macOS 27.2.1, Rust 1.100.0, release build. Three runs of 10 second
 median of the three run medians of smoothed callback load sampled every 100 ms. It includes engine overhead.
 The range shows the lowest and highest run medians. Setup and activation are medians in milliseconds.
 
-| Workload | Notes checked per run | Target | Load | Range | Activation | Total setup |
-|---|---:|---:|---:|---:|---:|---:|
-| Steel Strummer | 48 | <1% | 2.38% | 1.51–5.59% | 6.85 | 20.66 |
-| Twelve-String Jangle | 48 | <1.5% | 8.56% | 2.65–8.84% | 6.29 | 13.62 |
-| Singing Lead | 16 | <2% | 4.52% | 2.02–5.10% | 6.56 | 13.56 |
-| Finger Bass | 8 | <1.5% | 4.31% | 1.79–5.05% | 5.73 | 12.67 |
+The baseline is e6609d41f. Range, activation and total setup refer to the optimized build.
 
-All four cases exceeded their load targets. Twelve had one callback overrun in the first run and three
-in the third. The null backend reported six xruns for Twelve and one for Lead across the three runs.
-These timing figures are diagnostic and vary with scheduling. Activation alone stayed below 10 ms.
-Including preset preparation exceeded the 10 ms setup target in all cases. Steel runs first and includes
-the first library load. Setup excludes project editing and engine startup.
+| Workload | Notes checked per run | Target | Baseline | Optimized | Range | Activation | Total setup |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Steel Strummer | 48 | <1% | 2.38% | 4.62% | 1.19–4.72% | 6.42 | 21.47 |
+| Twelve-String Jangle | 48 | <1.5% | 8.56% | 6.95% | 6.79–6.95% | 6.14 | 13.99 |
+| Singing Lead | 16 | <2% | 4.52% | 4.29% | 4.09–4.30% | 6.22 | 13.88 |
+| Finger Bass | 8 | <1.5% | 4.31% | 4.23% | 4.22–4.31% | 6.87 | 14.40 |
+
+All four cases still exceeded their callback targets. Steel's median increased, with substantial run-to-run
+variation in both builds (baseline 1.51–5.59%). The null backend is sensitive to scheduling. Across the
+three runs the baseline had four callback overruns on Twelve and seven xruns overall. The optimized build
+had one overrun each on Twelve and Bass and ten xruns overall. These runs do not establish an improvement
+in playback reliability. Activation alone stayed below 10 ms. Including preset preparation exceeded the
+10 ms setup target in all cases. Steel runs first and includes the first library load. Setup excludes
+project editing and engine startup.
+
+### Isolated Pick processing
+
+A separate local A/B measurement timed four seconds of continuous rendering per model in 240-frame blocks
+at 48 kHz, including note events and copying stereo output. Eleven pairs alternated build order. Each
+case used 20 attacks at velocity 102 with a 10 ms gap and pitch wheel changes on the last two attacks.
+Steel and Twelve alternated the same chords as above. Lead cycled through MIDI 64–68 and Bass through
+28–31. These shorter patterns isolate DSP cost and differ from the engine workloads. Median processing
+time as a percentage of one core fell from 1.06% to 0.80% for Steel, 1.79% to 1.33% for Twelve, 1.41%
+to 1.13% for Lead and 1.20% to 0.90% for Bass. Stereo sample checksums matched for every pair.
+The three Pick stems and the full demo mix from `showcase::render_levels` were byte-identical across builds.
 
 ## Bundled devices (#197, #295)
 

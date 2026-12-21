@@ -66,8 +66,11 @@ impl Oversampler {
         self.down.copy_within(4..64, 0);
         self.down[60..].copy_from_slice(&x);
         let mut acc = [0.; 4];
-        for (i, &h) in H.iter().enumerate() {
-            acc[i % 4] += h * (self.down[i] + self.down[63 - i]);
+        let phases = self.down.as_chunks::<4>().0;
+        for (i, h) in H.as_chunks::<4>().0.iter().enumerate() {
+            for k in 0..4 {
+                acc[k] += h[k] * (phases[i][k] + phases[15 - i][3 - k]);
+            }
         }
         acc.iter().sum()
     }
