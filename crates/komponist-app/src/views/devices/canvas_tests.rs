@@ -1230,3 +1230,49 @@ fn an_axis_a_drag_takes_up_late_moves_on_from_the_value_it_has_then() {
         "it moves on from 0.9: {vertical:?}"
     );
 }
+
+#[test]
+fn a_clipped_dropdown_accepts_clicks_only_inside_the_visible_strip() {
+    use komponist_plugin_contract::device_canvas::{
+        Action as TargetAction, Shape, Transform, Value,
+    };
+    let mut h = instrument_harness(Lang::En);
+    let mut list = mechanism();
+    list.frames[0].shapes = vec![Shape::Group {
+        transform: Transform::default(),
+        clip: Some([[60., 40.], [180., 46.]]),
+        opacity: Value::Fixed(1.),
+        when: None,
+        children: vec![Shape::Target {
+            id: "model".into(),
+            points: vec![[60., 40.], [180., 40.], [180., 60.], [60., 60.]],
+            label: "hammer".into(),
+            action: TargetAction::Dropdown {
+                param_id: 1,
+                options: vec!["strike".into(), "upright".into()],
+            },
+        }],
+    }];
+    h.state_mut().0.display = Some(list.into());
+    h.run();
+    let field = h.get_by_role_and_label(Role::ComboBox, "Hammer").rect();
+    for (offset, opens) in [(12., false), (3., true)] {
+        let pos = field.center_top() + egui::vec2(0., offset);
+        h.hover_at(pos);
+        h.run();
+        for pressed in [true, false] {
+            h.event(egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            });
+        }
+        h.run_steps(5);
+        assert_eq!(
+            h.query_by_role_and_label(Role::ListBoxOption, "Upright")
+                .is_some(),
+            opens
+        );
+    }
+}

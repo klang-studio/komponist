@@ -199,6 +199,17 @@ fn the_console_keeps_its_header_and_edits_percussion_vibrato_and_tone() {
             author_base(h.state(), device, "scanner") == 0.
                 && author_base(h.state(), device, "perc_harmonic") == 0.
         });
+        let scanner = h
+            .get_by_role_and_label(Role::ComboBox, lang.pipe_scanner())
+            .rect();
+        super::param_undo::wheel(&mut h, scanner.center(), &[-1., -1., -1.]);
+        h.run_steps(60);
+        assert_authored_plain(h.state(), device, "scanner", 3.);
+        capture_document_state(h.state_mut(), device, "the wheel burst");
+        h.state_mut().dispatch(Action::Edit(EditAction::Undo));
+        run_until_ui(&mut h, "one undo restores the entire wheel burst", |h| {
+            author_base(h.state(), device, "scanner") == 0.
+        });
         click_control(&mut h, Role::RadioButton, lang.pipe_third());
         assert_authored_plain(h.state(), device, "perc_harmonic", 1.);
         page(&mut h, device, 1);

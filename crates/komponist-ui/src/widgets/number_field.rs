@@ -1002,13 +1002,19 @@ pub(crate) fn wheel_steps(ui: &mut Ui, response: &Response) -> f64 {
     });
     ui.data_mut(|d| d.insert_temp(key, acc));
     if steps != 0.0 {
-        let time = ui.input(|i| i.time);
-        ui.data_mut(|d| {
-            d.insert_temp(response.id.with(WHEEL_TURNED), frame);
-            d.insert_temp(response.id.with(WHEEL_TURNED_AT), time);
-        });
+        mark_wheel_turn(response);
     }
     steps
+}
+
+/// Share the control's wheel gesture with callers that group edits for undo.
+pub(super) fn mark_wheel_turn(response: &Response) {
+    let frame = response.ctx.cumulative_frame_nr();
+    let time = response.ctx.input(|i| i.time);
+    response.ctx.data_mut(|d| {
+        d.insert_temp(response.id.with(WHEEL_TURNED), frame);
+        d.insert_temp(response.id.with(WHEEL_TURNED_AT), time);
+    });
 }
 
 const WHEEL_OVER: &str = "komponist_wheel_over";

@@ -242,7 +242,8 @@ fn draw_frame(
     rect: Rect,
     content: Rect,
 ) {
-    let lang = komponist_ui::lang(ui.ctx()).code();
+    let language = komponist_ui::lang(ui.ctx());
+    let lang = language.code();
     let map = Affine::fit(content, canvas.view_box);
     let channels = state::channels(ui, card, canvas, id);
     let pointer = id.with("pointer");
@@ -256,6 +257,7 @@ fn draw_frame(
         editing: super::cells::editing(ui.ctx(), card),
     };
     let mut scene = Scene {
+        percent: language.value_percent(),
         painter: ui.painter().with_clip_rect(rect),
         palette,
         channels: &channels,
@@ -303,8 +305,8 @@ fn draw_frame(
         let Some(param) = card.params.iter().find(|p| p.wire == *param_id) else {
             continue;
         };
-        let bounds = Rect::from_points(&target.outline).intersect(target.clip);
-        if !bounds.is_positive() {
+        let bounds = Rect::from_points(&target.outline);
+        if !bounds.intersect(target.clip).is_positive() {
             continue;
         }
         let Some(name) = (scene.label)(target.label) else {
@@ -325,7 +327,9 @@ fn draw_frame(
         let dropdown = Dropdown::new(name, &mut selected, &items)
             .id(id.with(("target", target.id)))
             .width(bounds.width());
-        let response = ui.put(bounds, dropdown);
+        let mut field = ui.new_child(egui::UiBuilder::new().max_rect(bounds));
+        field.shrink_clip_rect(target.clip);
+        let response = field.put(bounds, dropdown);
         let change = response
             .changed()
             .then(|| card.value_at_wire(param, selected as f64));
