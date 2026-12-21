@@ -21,13 +21,13 @@ enum Articulation {
     #[name = "Normal"]
     Option0,
     #[id = "palm_mute"]
-    #[name = "Palm mute"]
+    #[name = "Palm Mute"]
     Option1,
     #[id = "harmonic"]
     #[name = "Harmonic"]
     Option2,
     #[id = "dead_note"]
-    #[name = "Dead note"]
+    #[name = "Dead Note"]
     Option3,
     #[id = "slide"]
     #[name = "Slide"]
@@ -63,7 +63,7 @@ enum StringTuning {
     #[name = "Open D"]
     Option4,
     #[id = "half_down"]
-    #[name = "Half down"]
+    #[name = "Half Down"]
     Option5,
 }
 #[derive(Clone, Copy, Enum, PartialEq)]
@@ -93,7 +93,7 @@ enum Legato {
     #[name = "Off"]
     Option0,
     #[id = "hammer-on"]
-    #[name = "Hammer-on"]
+    #[name = "Hammer-On"]
     Option1,
     #[id = "slide"]
     #[name = "Slide"]
@@ -108,7 +108,7 @@ enum Build {
     #[name = "Steel"]
     Option1,
     #[id = "twelve-string"]
-    #[name = "Twelve-string"]
+    #[name = "Twelve-String"]
     Option2,
 }
 #[derive(Clone, Copy, Enum, PartialEq)]
@@ -120,7 +120,7 @@ enum Mic {
     #[name = "Fretboard"]
     Option1,
     #[id = "bridge_piezo"]
-    #[name = "Bridge piezo"]
+    #[name = "Bridge Piezo"]
     Option2,
 }
 mod view;
