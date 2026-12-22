@@ -1,13 +1,8 @@
 use klang_dsp::biquad::{Biquad, BiquadCoefs};
+pub(crate) use klang_dsp::rng::xorshift32 as noise_step;
 use komponist_device_core::dsp::{OnePole, pole, smooth_coeff};
 
-pub(crate) fn db_gain(db: f32) -> f32 {
-    10.0_f32.powf(db / 20.0)
-}
-
-pub(crate) fn tuning(pitch: f32, a4: f32) -> f32 {
-    a4 * 2.0_f32.powf((pitch - 69.0) / 12.0)
-}
+pub(crate) use komponist_device_core::dsp::{amplitude_from_db as db_gain, tuned_hz as tuning};
 
 pub(crate) fn smoothing(seconds: f32, rate: f32) -> f32 {
     1.0 - smooth_coeff(seconds, 1, rate)
@@ -18,27 +13,19 @@ pub(crate) fn saturate(x: f32) -> f32 {
     x * (27.0 + x * x) / (27.0 + 9.0 * x * x)
 }
 
-pub(crate) struct Noise(u32);
+pub(crate) struct Noise(klang_dsp::rng::Rng);
 impl Noise {
     pub(crate) fn new(seed: u32) -> Self {
-        Self(seed.max(1))
+        Self(klang_dsp::rng::Rng::new(seed.max(1)))
     }
 
     pub(crate) fn next(&mut self) -> u32 {
-        self.0 = noise_step(self.0);
-        self.0
+        self.0.next_u32()
     }
 
     pub(crate) fn unit(&mut self) -> f32 {
-        self.next() as f32 * (1.0 / 4_294_967_296.0)
+        self.0.rounded_unipolar()
     }
-}
-
-#[inline]
-pub(crate) fn noise_step(mut state: u32) -> u32 {
-    state ^= state << 13;
-    state ^= state >> 17;
-    state ^ (state << 5)
 }
 
 /// Fractional line as in the Pipe spike, with storage allocated at activation.

@@ -7,13 +7,13 @@ use crate::{EnvelopeParams, ModSource, Patch};
 
 pub(super) const LIST: &[Entry] = &[
     entry("Supersaw", 0.964, supersaw),
-    entry("Trance Pluck", 0.628, trance_pluck),
+    entry("Trance Pluck", 0.7998, trance_pluck),
     entry("Hardstyle Lead", 0.906, hardstyle_lead),
     entry("Euro Stab", 0.932, euro_stab),
-    entry("Offbeat Bass", 0.521, offbeat_bass),
+    entry("Offbeat Bass", 0.9265, offbeat_bass),
     entry("Hands-Up Lead", 0.785, hands_up_lead),
     entry("Riser", 0.274, riser),
-    entry("Psy Rolling Bass", 0.537, psy_roll_bass),
+    entry("Psy Rolling Bass", 0.9549, psy_roll_bass),
     entry("Euphoria Pad", 0.684, euphoria_pad),
     entry("Rave Siren", 0.253, rave_siren),
 ];
@@ -100,7 +100,7 @@ fn hardstyle_lead() -> Patch {
     p.unison(3, 20.0, 0.9);
     p.distort(HARD, 22.0, 0.45, 0.7);
     p.hall(2.0, 0.4, 0.25);
-    p.output(0.349);
+    p.output(0.2471);
     p
 }
 
@@ -178,6 +178,7 @@ fn hands_up_lead() -> Patch {
     p.unison(2, 15.0, 0.8);
     p.echo(0.375, 0.35, 0.25, true);
     p.hall(2.0, 0.4, 0.25);
+    p.output(0.7943);
     p
 }
 
@@ -206,6 +207,7 @@ fn riser() -> Patch {
     let circle = p.lfo(lfo(LfoSine, 0.8).rate_mod(slot(rise, 3.0)));
     p.route(ModTarget::Balance, slot(circle, 0.7));
     p.hall(3.0, 0.3, 0.35);
+    p.output(0.7674);
     p
 }
 
@@ -303,5 +305,6 @@ fn rave_siren() -> Patch {
     );
     p.mono(MONO, 0.0);
     p.echo(0.25, 0.4, 0.3, true);
+    p.output(0.871);
     p
 }

@@ -670,7 +670,7 @@ fn preset_features_match_the_reference() {
             let mut p = InternalProcessor::from_dsp(&SPEC, &values, dsp());
             p.activate(RATE, 512).unwrap();
             let out = render_processor(&mut p, RATE, RATE as usize * 2, 512, &kit_phrase());
-            let f = features::measure(
+            let f = features::instrument_measure(
                 &out,
                 RATE,
                 &[

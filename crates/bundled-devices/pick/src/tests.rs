@@ -64,7 +64,7 @@ fn preset_features_and_block_independence() {
         ];
         measured.push((
             preset.name.to_owned(),
-            features::measure(&audio, 48000., &windows),
+            features::instrument_measure(&audio, 48000., &windows),
         ));
     }
     features::check(
@@ -409,7 +409,11 @@ fn bass_mix_aligns_the_direct_signal_to_the_amp() {
         set(&mut s, "output", mode);
         play(&mut s, 28, 8192)
             .into_iter()
-            .map(f32::atanh)
+            // Undo the linear output trim before inverting the amp saturation.
+            .map(|x| {
+                assert!(x.abs() < 0.8);
+                (x / 2.0).atanh()
+            })
             .collect::<Vec<_>>()
     };
     let di = render(0.);
@@ -630,4 +634,23 @@ fn bypassing_the_capo_keeps_its_position_and_bass_ignores_it() {
     set(&mut s, "capo_on", 0.);
     assert_eq!(*s.engine.p.neck().range().start(), 40);
     assert_eq!(s.engine.p[W::Capo], 4.);
+}
+
+#[test]
+fn instrument_output_level() {
+    komponist_device_core::testing::assert_instrument_level(
+        &crate::SPEC,
+        crate::dsp,
+        "Steel Strummer",
+    );
+}
+
+#[test]
+#[ignore = "same-machine DSP comparison"]
+fn dsp_baseline() {
+    use komponist_device_core::testing::{Effect, baseline};
+    let device = Effect::new(&crate::SPEC, crate::dsp);
+    baseline::report(device, "Steel Strummer", &[52, 59, 64]);
+    baseline::report(device, "Crunch Rhythm", &[45, 52, 57]);
+    baseline::report(device, "Finger Bass", &[33, 40]);
 }

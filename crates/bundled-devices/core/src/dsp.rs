@@ -1,4 +1,4 @@
-//! Small DSP parts shared by the effects (WP-90). Everything here is allocation-free after
+//! Small DSP parts shared by bundled devices (WP-90). Everything here is allocation-free after
 //! construction; the buffers are sized in `activate`.
 //!
 //! Candidates for `klang-dsp` once a second user exists: [`Ring`] (power-of-two delay line with
@@ -6,6 +6,19 @@
 //! one-pole low/high-pass [`OnePole`], and the sliding minimum [`SlidingMin`].
 
 use komponist_device_dsp::eq_curve::Coefs;
+
+/// Equal temperament with a tunable A4, using the host powf implementation.
+#[inline]
+pub fn tuned_hz(note: f32, a4: f32) -> f32 {
+    a4 * 2.0_f32.powf((note - 69.0) / 12.0)
+}
+
+/// Native powf with division before exponentiation for calibrated models.
+/// Multiplication by a rounded reciprocal can change the last bit.
+#[inline]
+pub fn amplitude_from_db(db: f32) -> f32 {
+    10.0_f32.powf(db / 20.0)
+}
 
 /// Samples between two control updates (parameter smoothing, coefficient recomputation). The
 /// counter runs across calls, so the output does not depend on how the host splits blocks.
@@ -21,6 +34,19 @@ pub fn flush(x: f32) -> f32 {
 #[inline]
 pub fn finite(x: f32) -> f32 {
     if x.is_finite() { x } else { 0.0 }
+}
+
+/// Apply a fixed instrument trim after the tone-shaping stages. Keep the
+/// response linear up to −1.94 dBFS, then ease coincident peaks towards full
+/// scale. No envelope follower, so a loud note cannot duck a quieter one.
+#[inline]
+pub fn instrument_output(sample: f32, trim: f32) -> f32 {
+    let x = sample * trim;
+    if x.abs() <= 0.8 {
+        x
+    } else {
+        x.signum() * (0.8 + 0.2 * ((x.abs() - 0.8) * 5.).tanh())
+    }
 }
 
 /// `dB` as a linear gain.
@@ -361,6 +387,31 @@ impl Df1 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn instrument_trim_preserves_dynamics_and_bounds_both_polarities() {
+        for trim in [1.0, 2.0, 3.0] {
+            for x in [-0.25, -0.01, 0.0, 0.01, 0.25] {
+                assert_eq!(instrument_output(x, trim), x * trim);
+            }
+            let mut last = 0.0;
+            for i in 1..=1000 {
+                let x = i as f32 / 100.0;
+                let y = instrument_output(x, trim);
+                assert!((last..=1.0).contains(&y));
+                assert_eq!(instrument_output(-x, trim), -y);
+                last = y;
+            }
+        }
+    }
+
+    #[test]
+    fn tuning_and_amplitude() {
+        assert_eq!(tuned_hz(69., 442.), 442.);
+        assert_eq!(tuned_hz(57., 442.), 221.);
+        assert_eq!(amplitude_from_db(0.), 1.);
+        assert_eq!(amplitude_from_db(20.), 10.);
+    }
 
     #[test]
     fn sliding_min_matches_brute_force() {

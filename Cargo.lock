@@ -2618,7 +2618,7 @@ dependencies = [
 [[package]]
 name = "klang-dsp"
 version = "0.1.0"
-source = "git+https://github.com/klang-studio/klang-dsp?rev=f9556bda97fb0ef1ce5b53d05001256bf844e9f7#f9556bda97fb0ef1ce5b53d05001256bf844e9f7"
+source = "git+https://github.com/klang-studio/klang-dsp?rev=deb20c231e8728c988e65d87f2f4b3b4e3f730e7#deb20c231e8728c988e65d87f2f4b3b4e3f730e7"
 dependencies = [
  "libm",
 ]
@@ -2626,7 +2626,7 @@ dependencies = [
 [[package]]
 name = "klang-synth"
 version = "0.1.0"
-source = "git+https://github.com/klang-studio/klang-dsp?rev=f9556bda97fb0ef1ce5b53d05001256bf844e9f7#f9556bda97fb0ef1ce5b53d05001256bf844e9f7"
+source = "git+https://github.com/klang-studio/klang-dsp?rev=deb20c231e8728c988e65d87f2f4b3b4e3f730e7#deb20c231e8728c988e65d87f2f4b3b4e3f730e7"
 dependencies = [
  "klang-dsp",
 ]
@@ -2680,6 +2680,7 @@ name = "komponist-arpeggiator"
 version = "0.2.0"
 dependencies = [
  "assert_no_alloc",
+ "klang-dsp",
  "komponist-device-core",
  "komponist-i18n",
  "komponist-model",
@@ -3154,6 +3155,7 @@ name = "komponist-hall"
 version = "0.2.0"
 dependencies = [
  "assert_no_alloc",
+ "klang-dsp",
  "komponist-device-core",
  "komponist-i18n",
  "komponist-model",
@@ -3188,6 +3190,7 @@ version = "0.2.0"
 dependencies = [
  "assert_no_alloc",
  "hound",
+ "klang-dsp",
  "komponist-device-core",
  "komponist-i18n",
  "komponist-model",
@@ -3242,6 +3245,7 @@ name = "komponist-pick"
 version = "0.2.0"
 dependencies = [
  "assert_no_alloc",
+ "klang-dsp",
  "komponist-device-core",
  "komponist-i18n",
  "komponist-model",
@@ -3256,6 +3260,7 @@ version = "0.2.0"
 dependencies = [
  "assert_no_alloc",
  "klang-dsp",
+ "klang-synth",
  "komponist-device-core",
  "komponist-i18n",
  "komponist-model",
@@ -3268,6 +3273,7 @@ version = "0.2.0"
 dependencies = [
  "assert_no_alloc",
  "crossbeam-queue",
+ "klang-dsp",
  "komponist-device-core",
  "komponist-i18n",
  "komponist-model",
@@ -3386,6 +3392,8 @@ name = "komponist-quartett"
 version = "0.2.0"
 dependencies = [
  "assert_no_alloc",
+ "klang-dsp",
+ "klang-synth",
  "komponist-device-core",
  "komponist-i18n",
  "komponist-model",

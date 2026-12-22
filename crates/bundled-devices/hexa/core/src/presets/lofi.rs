@@ -34,7 +34,7 @@ fn fuzz_guitar() -> Patch {
     p.distort(HARD, 30.0, 0.45, 0.85);
     p.pan(&[(1, -0.3), (2, 0.3)]);
     p.wet(REVERB, 0.15);
-    p.output(0.551);
+    p.output(0.2607);
     p
 }
 
@@ -76,6 +76,7 @@ fn bit_bass() -> Patch {
     );
     p.mono(MONO, 0.0);
     p.crush(4.0, 22_050.0, 1.0);
+    p.output(0.4677);
     p
 }
 
@@ -98,6 +99,7 @@ fn fold_lead() -> Patch {
     p.distort(FOLD, 14.0, 0.25, 1.0);
     p.mono(LEGATO, 0.04);
     p.vibrato(5.0, 0.1, 0.6);
+    p.output(0.3311);
     p
 }
 
@@ -118,7 +120,7 @@ fn industrial() -> Patch {
     );
     p.distort(HARD, 24.0, 0.3, 0.7);
     p.crush(6.0, 8000.0, 0.5);
-    p.output(0.411);
+    p.output(0.1794);
     p
 }
 

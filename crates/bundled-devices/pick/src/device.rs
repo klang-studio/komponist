@@ -389,6 +389,7 @@ fn presets() -> &'static [Preset] {
         Preset::new(
             "Bossa",
             &[
+                ("volume", 1.5),
                 ("pluck", 0.),
                 ("hardness", 0.28),
                 ("strum", 1.),
@@ -411,6 +412,7 @@ fn presets() -> &'static [Preset] {
         Preset::new(
             "Steel Fingerpicking",
             &[
+                ("volume", 1.7),
                 ("build", 1.),
                 ("pluck", 0.),
                 ("point", 80.),

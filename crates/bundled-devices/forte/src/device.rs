@@ -1,5 +1,6 @@
 //! Factory sounds, panel and the stereo amplifier shared by the three models.
 use super::{ElectricVoice, ForteProcessor, Gate};
+use komponist_device_core::dsp::instrument_output;
 use komponist_device_core::{
     CatalogSpec, Dsp, Preset, Spec, SpecCache,
     layout::{knob, knob_large},
@@ -118,10 +119,14 @@ fn presets() -> &'static [Preset] {
                 ("tone", 0.42),
             ],
         ),
-        Preset::new("Stage", &[("hardness", 0.65), ("drive", 0.18)]),
+        Preset::new(
+            "Stage",
+            &[("volume", -7.7), ("hardness", 0.65), ("drive", 0.18)],
+        ),
         Preset::new(
             "Walnut",
             &[
+                ("volume", -7.7),
                 ("wood", 0.95),
                 ("hardness", 0.73),
                 ("decay", 0.28),
@@ -150,6 +155,7 @@ fn presets() -> &'static [Preset] {
         Preset::new(
             "Bark",
             &[
+                ("volume", -8.0),
                 ("model", 1.),
                 ("hardness", 0.85),
                 ("distance", 0.22),
@@ -158,10 +164,11 @@ fn presets() -> &'static [Preset] {
             ],
         ),
         // The calibrated upright, a worn one and one with the practice felt down.
-        Preset::new("Upright", &[("model", 2.)]),
+        Preset::new("Upright", &[("volume", -9.6), ("model", 2.)]),
         Preset::new(
             "Parlour",
             &[
+                ("volume", -10.8),
                 ("model", 2.),
                 ("age", 0.55),
                 ("spread", 0.62),
@@ -175,6 +182,7 @@ fn presets() -> &'static [Preset] {
         Preset::new(
             "Practice",
             &[
+                ("volume", -2.5),
                 ("model", 2.),
                 ("felt", 0.75),
                 ("noise", 0.3),
@@ -345,8 +353,11 @@ impl Dsp for ForteDsp {
             let [low_l, low_r] = &mut self.low;
             let (yl, yr) = (stage(low_l, *l), stage(low_r, *r));
             let trem = |angle: f64| 1. - depth * 0.5 * (1. - angle.sin() as f32);
-            *l = yl * trem(self.phase);
-            *r = yr * trem(self.phase + std::f64::consts::PI * f64::from(stereo));
+            *l = instrument_output(yl * trem(self.phase), 2.0);
+            *r = instrument_output(
+                yr * trem(self.phase + std::f64::consts::PI * f64::from(stereo)),
+                2.0,
+            );
             peak = peak.max(l.abs()).max(r.abs());
             self.phase = (self.phase + std::f64::consts::TAU * f64::from(rate) / self.engine.rate)
                 % std::f64::consts::TAU;

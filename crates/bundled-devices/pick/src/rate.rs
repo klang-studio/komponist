@@ -1,12 +1,13 @@
 //! Keep the calibrated waveguide and body at 48 kHz. A causal windowed
 //! sinc interpolates between samples and limits bandwidth on downsampling.
-use crate::dsp::{FS, PI};
+use crate::dsp::FS;
+use klang_dsp::resample::{StreamingResampler, Window, prepare};
+
 const N: usize = 32;
 const PHASES: usize = 256;
 pub struct Rate {
     kernel: Vec<[f32; N]>,
-    history: [[f32; 2]; N],
-    index: usize,
+    stream: StreamingResampler<N>,
     phase: f64,
     step: f64,
 }
@@ -14,8 +15,7 @@ impl Default for Rate {
     fn default() -> Self {
         Self {
             kernel: vec![[0.; N]; PHASES],
-            history: [[0.; 2]; N],
-            index: 0,
+            stream: StreamingResampler::default(),
             phase: 1.,
             step: 1.,
         }
@@ -24,37 +24,27 @@ impl Default for Rate {
 impl Rate {
     pub fn configure(&mut self, sr: f32) {
         self.step = FS as f64 / sr as f64;
+        if sr != FS {
+            prepare(
+                &mut self.kernel,
+                sr / FS,
+                0.93,
+                Window::Hann,
+                f32::sin,
+                f32::cos,
+            );
+        }
         self.reset();
-        if self.step == 1. {
-            return;
-        }
-        let cutoff = 0.93 * (sr / FS).min(1.);
-        for (i, row) in self.kernel.iter_mut().enumerate() {
-            for (j, a) in row.iter_mut().enumerate() {
-                let x = j as f32 - 16. + i as f32 / PHASES as f32;
-                let w = PI * x;
-                *a = if x == 0. {
-                    cutoff
-                } else {
-                    (cutoff * w).sin() / w * (0.5 + 0.5 * (w / 16.).cos())
-                };
-            }
-            let sum = row.iter().sum::<f32>();
-            for a in row {
-                *a /= sum;
-            }
-        }
     }
     pub fn reset(&mut self) {
-        self.history.fill([0.; 2]);
-        self.index = 0;
+        self.stream.reset();
         self.phase = 1.;
     }
     pub fn latency(&self) -> u32 {
         if self.step == 1. {
             0
         } else {
-            (16. / self.step).round() as u32
+            (StreamingResampler::<N>::DELAY as f64 / self.step).round() as u32
         }
     }
     pub fn next(&mut self, mut render: impl FnMut() -> [f32; 2]) -> [f32; 2] {
@@ -62,21 +52,51 @@ impl Rate {
             return render();
         }
         while self.phase >= 1. {
-            self.index = (self.index + 1) % N;
-            self.history[self.index] = render();
+            self.stream.push(render());
             self.phase -= 1.;
         }
-        let mut out = [0.; 2];
-        for (i, &k) in self.kernel[(self.phase * PHASES as f64) as usize]
-            .iter()
-            .enumerate()
-        {
-            let [l, r] = self.history[(self.index + N - i) % N];
-            out[0] += l * k;
-            out[1] += r * k;
-        }
+        let index = (self.phase * PHASES as f64) as usize;
         self.phase += self.step;
-        out
+        self.stream.read(&self.kernel[index])
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn native_bypass_latency_and_reset_match_the_render_clock() {
+        let mut stream = Rate::default();
+        for rate in [44100., 48000., 88200., 96000., 192000.] {
+            stream.configure(rate);
+            let mut input = 0;
+            let response: Vec<_> = (0..160)
+                .map(|_| {
+                    stream.next(|| {
+                        input += 1;
+                        if input == 1 { [1., -1.] } else { [0.; 2] }
+                    })
+                })
+                .collect();
+            let peak = response
+                .iter()
+                .enumerate()
+                .max_by(|a, b| a.1[0].abs().total_cmp(&b.1[0].abs()))
+                .unwrap()
+                .0;
+            assert_eq!(peak, stream.latency() as usize);
+            if rate == FS {
+                assert_eq!(input, 160);
+                assert_eq!(response[0], [1., -1.]);
+                assert_eq!(stream.latency(), 0);
+            }
+            stream.next(|| [1.; 2]);
+            stream.reset();
+            for _ in 0..160 {
+                assert_eq!(stream.next(|| [0.; 2]), [0.; 2]);
+            }
+        }
     }
 }
 

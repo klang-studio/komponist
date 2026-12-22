@@ -487,3 +487,32 @@ fn the_acoustic_models_share_tuning_and_switch_held_notes_to_electric_in_realtim
         organ.reset();
     });
 }
+
+#[test]
+fn pipe_chord_ignores_host_partitions() {
+    use komponist_device_core::testing::{Effect, baseline};
+    baseline::assert_partition(
+        Effect::new(&SPEC, dsp),
+        "Plenum",
+        &[60, 64, 67, 72],
+        44_100.,
+        // The output trim scales the arm64 rounding difference from
+        // 1.94e-7 to 5.83e-7. Keep the same input-referred tolerance.
+        3.0 * 5e-7,
+    );
+}
+
+#[test]
+#[ignore = "same-machine DSP comparison in release mode"]
+fn dsp_baseline() {
+    use komponist_device_core::testing::{Effect, baseline};
+    for name in ["Gospel", "Flute Choir", "Trumpet Solo", "Musette"] {
+        baseline::report(Effect::new(&SPEC, dsp), name, &[60, 64, 67, 72]);
+    }
+}
+
+#[test]
+fn instrument_output_level() {
+    komponist_device_core::testing::assert_instrument_level(&crate::SPEC, crate::dsp, "Gospel");
+    komponist_device_core::testing::assert_instrument_level(&crate::SPEC, crate::dsp, "Plenum");
+}

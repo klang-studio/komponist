@@ -3,53 +3,33 @@ pub const PI: f32 = std::f32::consts::PI;
 pub const TAU: f32 = std::f32::consts::TAU;
 
 #[derive(Clone)]
-pub struct Rng(pub u32);
+pub struct Rng(klang_dsp::rng::Rng);
+
 impl Rng {
     pub fn new(seed: u32) -> Self {
-        Rng(seed.wrapping_mul(2_654_435_761).max(1))
+        Self(klang_dsp::rng::Rng::from_index(seed))
     }
-    #[inline]
-    pub fn next_u32(&mut self) -> u32 {
-        let mut x = self.0;
-        x ^= x << 13;
-        x ^= x >> 17;
-        x ^= x << 5;
-        self.0 = x;
-        x
-    }
-    /// Uniform in [-1, 1).
+
     #[inline]
     pub fn bi(&mut self) -> f32 {
-        (self.next_u32() as f32 / 2_147_483_648.0) - 1.0
+        self.0.rounded_bipolar()
     }
-    /// Uniform in [0, 1).
+
     #[inline]
     pub fn uni(&mut self) -> f32 {
-        self.next_u32() as f32 / 4_294_967_296.0
+        self.0.rounded_unipolar()
     }
 }
-pub fn undb(d: f32) -> f32 {
-    10f32.powf(d / 20.0)
-}
-pub struct DcBlock {
-    r: f32,
-    x1: f32,
-    y1: f32,
-}
+pub use komponist_device_core::dsp::amplitude_from_db as undb;
+pub struct DcBlock(klang_dsp::dc_block::DcBlock);
+
 impl DcBlock {
     pub fn new(fc: f32) -> Self {
-        DcBlock {
-            r: 1.0 - TAU * fc / FS,
-            x1: 0.0,
-            y1: 0.0,
-        }
+        Self(klang_dsp::dc_block::DcBlock::new(fc, FS))
     }
     #[inline]
     pub fn tick(&mut self, x: f32) -> f32 {
-        let y = x - self.x1 + self.r * self.y1;
-        self.x1 = x;
-        self.y1 = y;
-        y
+        self.0.process(x, 0.)
     }
 }
 

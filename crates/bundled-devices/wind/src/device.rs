@@ -553,6 +553,7 @@ fn presets() -> &'static [Preset] {
         Preset::new(
             "Harmon Trumpet",
             &[
+                ("volume", -4.9),
                 ("model", 1.0),
                 ("br_size", 46.0),
                 ("profile", 0.12),

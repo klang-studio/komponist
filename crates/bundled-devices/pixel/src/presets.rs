@@ -65,6 +65,7 @@ pub static LIST: [PixelPreset; 26] = [
         name: "Pulse Lead",
         category: "Leads",
         changes: &[
+            ("volume", -6.0),
             ("pulse_width", 1.0),
             ("voice_mode", 1.0),
             ("legato", 1.0),
@@ -82,6 +83,7 @@ pub static LIST: [PixelPreset; 26] = [
         name: "Thin Pulse",
         category: "Leads",
         changes: &[
+            ("volume", -8.6),
             ("pulse_width", 0.0),
             ("release", 0.1),
             ("vol_len", 7.0),
@@ -95,6 +97,7 @@ pub static LIST: [PixelPreset; 26] = [
         name: "Half Wave",
         category: "Leads",
         changes: &[
+            ("volume", -11.4),
             ("release", 0.15),
             ("vol_len", 5.0),
             ("pw_on", 1.0),
@@ -110,6 +113,7 @@ pub static LIST: [PixelPreset; 26] = [
         name: "Duo Lead",
         category: "Leads",
         changes: &[
+            ("volume", -9.9),
             ("pulse_width", 1.0),
             ("release", 0.2),
             ("vol_len", 5.0),
@@ -124,6 +128,7 @@ pub static LIST: [PixelPreset; 26] = [
         name: "Late Vibrato",
         category: "Leads",
         changes: &[
+            ("volume", -7.9),
             ("voice_mode", 1.0),
             ("release", 0.2),
             ("vib_shape", 0.0),
@@ -139,6 +144,7 @@ pub static LIST: [PixelPreset; 26] = [
         name: "Triangle Bass",
         category: "Bässe",
         changes: &[
+            ("volume", -6.0),
             ("shape", 1.0),
             ("octave", -1.0),
             ("release", 0.05),
@@ -151,6 +157,7 @@ pub static LIST: [PixelPreset; 26] = [
         name: "Pulse Bass",
         category: "Bässe",
         changes: &[
+            ("volume", -2.8),
             ("pulse_width", 1.0),
             ("octave", -1.0),
             ("release", 0.05),
@@ -167,6 +174,7 @@ pub static LIST: [PixelPreset; 26] = [
         name: "Custom Bass",
         category: "Bässe",
         changes: &[
+            ("volume", -6.0),
             ("shape", 2.0),
             ("octave", -1.0),
             ("release", 0.08),
@@ -179,6 +187,7 @@ pub static LIST: [PixelPreset; 26] = [
         name: "Octave Bass",
         category: "Bässe",
         changes: &[
+            ("volume", -11.7),
             ("octave", -1.0),
             ("release", 0.05),
             ("vol_len", 5.0),
@@ -197,6 +206,7 @@ pub static LIST: [PixelPreset; 26] = [
         name: "Major Arp",
         category: "Arpeggien",
         changes: &[
+            ("volume", -10.7),
             ("pulse_width", 1.0),
             ("release", 0.15),
             ("vol_len", 8.0),
@@ -220,6 +230,7 @@ pub static LIST: [PixelPreset; 26] = [
         name: "Minor Arp",
         category: "Arpeggien",
         changes: &[
+            ("volume", -10.4),
             ("pulse_width", 1.0),
             ("release", 0.15),
             ("vol_len", 8.0),
@@ -247,6 +258,7 @@ pub static LIST: [PixelPreset; 26] = [
         name: "Octave Hopper",
         category: "Arpeggien",
         changes: &[
+            ("volume", -8.4),
             ("pulse_width", 0.0),
             ("release", 0.1),
             ("vol_len", 5.0),
@@ -263,6 +275,7 @@ pub static LIST: [PixelPreset; 26] = [
         name: "Chip Chord",
         category: "Arpeggien",
         changes: &[
+            ("volume", -6.0),
             ("voice_mode", 2.0),
             ("chip_arp_rate", 30.0),
             ("release", 0.1),
@@ -276,6 +289,7 @@ pub static LIST: [PixelPreset; 26] = [
         name: "Kick",
         category: "Schlagzeug",
         changes: &[
+            ("volume", -13.7),
             ("vol_len", 11.0),
             ("arp_on", 1.0),
             ("arp_len", 1.0),
@@ -300,6 +314,7 @@ pub static LIST: [PixelPreset; 26] = [
         name: "Snare",
         category: "Schlagzeug",
         changes: &[
+            ("volume", -16.4),
             ("vol_len", 14.0),
             ("arp_on", 1.0),
             ("arp_len", 1.0),
@@ -321,6 +336,7 @@ pub static LIST: [PixelPreset; 26] = [
         name: "Closed Hat",
         category: "Schlagzeug",
         changes: &[
+            ("volume", -3.6),
             ("shape", 3.0),
             ("vol_len", 7.0),
             ("arp_on", 1.0),
@@ -334,6 +350,7 @@ pub static LIST: [PixelPreset; 26] = [
         name: "Open Hat",
         category: "Schlagzeug",
         changes: &[
+            ("volume", -6.0),
             ("shape", 3.0),
             ("vol_len", 20.0),
             ("arp_on", 1.0),
@@ -356,6 +373,7 @@ pub static LIST: [PixelPreset; 26] = [
         name: "Tom",
         category: "Schlagzeug",
         changes: &[
+            ("volume", -6.0),
             ("shape", 1.0),
             ("vol_len", 12.0),
             ("pitch_on", 1.0),
@@ -377,6 +395,7 @@ pub static LIST: [PixelPreset; 26] = [
         name: "Coin",
         category: "Effekte",
         changes: &[
+            ("volume", -11.8),
             ("pulse_width", 1.0),
             ("vol_len", 20.0),
             ("arp_on", 1.0),
@@ -399,6 +418,7 @@ pub static LIST: [PixelPreset; 26] = [
         name: "Jump",
         category: "Effekte",
         changes: &[
+            ("volume", -10.8),
             ("pulse_width", 1.0),
             ("vol_len", 16.0),
             ("pitch_on", 1.0),
@@ -419,6 +439,7 @@ pub static LIST: [PixelPreset; 26] = [
         name: "Laser",
         category: "Effekte",
         changes: &[
+            ("volume", -9.3),
             ("pulse_width", 0.0),
             ("octave", 1.0),
             ("vol_len", 16.0),
@@ -440,6 +461,7 @@ pub static LIST: [PixelPreset; 26] = [
         name: "1-Up",
         category: "Effekte",
         changes: &[
+            ("volume", -14.1),
             ("release", 0.1),
             ("arp_on", 1.0),
             ("arp_len", 6.0),
@@ -452,6 +474,7 @@ pub static LIST: [PixelPreset; 26] = [
         name: "Explosion",
         category: "Effekte",
         changes: &[
+            ("volume", -20.0),
             ("shape", 3.0),
             ("vol_len", 31.0),
             ("vol_rate", 30.0),
@@ -480,6 +503,7 @@ pub static LIST: [PixelPreset; 26] = [
         name: "Duo Pad",
         category: "Flächen",
         changes: &[
+            ("volume", -8.7),
             ("shape", 2.0),
             ("attack", 0.4),
             ("release", 1.2),
@@ -494,6 +518,7 @@ pub static LIST: [PixelPreset; 26] = [
         name: "Echo Bell",
         category: "Flächen",
         changes: &[
+            ("volume", -9.2),
             ("shape", 2.0),
             ("release", 1.5),
             ("vol_len", 21.0),

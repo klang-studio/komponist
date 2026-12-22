@@ -1,9 +1,10 @@
 use super::*;
-use assert_no_alloc::{AllocDisabler, assert_no_alloc};
+use assert_no_alloc::assert_no_alloc;
 use komponist_device_core::testing::{assert_processor_does_not_allocate, assert_spec_contract};
 use komponist_model::params::ParamId;
+#[cfg(debug_assertions)]
 #[global_allocator]
-static ALLOCATOR: AllocDisabler = AllocDisabler;
+static ALLOCATOR: assert_no_alloc::AllocDisabler = assert_no_alloc::AllocDisabler;
 
 fn set(w: &mut Wind, id: &str, value: f64) {
     let wire = SPEC.wire(&ParamId::new(id)).unwrap();
@@ -312,7 +313,7 @@ fn preset_features_and_block_independence() {
         ];
         measured.push((
             preset.name.to_owned(),
-            features::measure(&audio, 48000., &windows),
+            features::instrument_measure(&audio, 48000., &windows),
         ));
     }
     features::check(
@@ -1197,4 +1198,19 @@ fn the_monitor_tracks_the_latest_voice_and_clears_its_history() {
             _ => assert_eq!(pose[4..8], now.valves),
         }
     }
+}
+
+#[test]
+#[ignore = "same-machine DSP comparison"]
+fn dsp_baseline() {
+    use komponist_device_core::testing::{Effect, baseline};
+    let device = Effect::new(&crate::SPEC, crate::dsp);
+    baseline::report(device, "Clarinet", &[60, 67]);
+    baseline::report(device, "Trumpet", &[60, 67]);
+    baseline::report(device, "Flute", &[60, 67]);
+}
+
+#[test]
+fn instrument_output_level() {
+    komponist_device_core::testing::assert_instrument_level(&crate::SPEC, crate::dsp, "Trumpet");
 }

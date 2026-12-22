@@ -61,7 +61,7 @@ fn chip_lead() -> Patch {
     p.mono(MONO, 0.0);
     // 4 bits, like an old sound chip.
     p.crush(4.0, 16_000.0, 0.7);
-    p.output(0.522);
+    p.output(0.3409);
     p
 }
 
@@ -91,6 +91,7 @@ fn sync_lead() -> Patch {
     p.mono(LEGATO, 0.05);
     // A wavefolder adds more bright overtones to the sync sweep.
     p.distort(FOLD, 10.0, 0.3, 0.4);
+    p.output(0.3467);
     p
 }
 
@@ -112,6 +113,7 @@ fn pwm_lead() -> Patch {
     p.route(ModTarget::OpLevel(1), slot(pwm, 0.3));
     p.filter(lowpass(3000.0, 0.2).keytrack(0.4));
     p.mono(LEGATO, 0.04);
+    p.output(0.7161);
     p
 }
 
@@ -136,6 +138,7 @@ fn fm_lead() -> Patch {
     );
     p.vibrato(5.8, 0.12, 0.5);
     p.mono(LEGATO, 0.03);
+    p.output(0.6026);
     p
 }
 
@@ -184,6 +187,7 @@ fn whistle() -> Patch {
     p.route(ModTarget::OpPitch(0), slot(slide, -1.0));
     p.vibrato(5.5, 0.15, 0.5);
     p.mono(LEGATO, 0.12);
+    p.output(0.507);
     p
 }
 
@@ -209,6 +213,7 @@ fn screamer() -> Patch {
     p.mono(LEGATO, 0.05);
     p.unison(2, 12.0, 0.5);
     p.distort(HARD, 12.0, 0.5, 0.5);
+    p.output(0.2786);
     p
 }
 
@@ -241,6 +246,7 @@ fn analog_lead() -> Patch {
     p.unison(2, 10.0, 0.4);
     // A little saturation, like an overdriven mixer channel.
     p.distort(SOFT, 8.0, 0.2, 0.4);
+    p.output(0.2951);
     p
 }
 
@@ -263,5 +269,6 @@ fn theremin() -> Patch {
     let vibrato = p.lfo(lfo(LfoSine, 6.2).amount(0.3, slot(swell, 0.7)));
     p.route(ModTarget::Tune, slot(vibrato, 0.35));
     p.mono(LEGATO, 0.25);
+    p.output(0.5433);
     p
 }

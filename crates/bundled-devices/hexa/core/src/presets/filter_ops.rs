@@ -9,7 +9,7 @@ use crate::Patch;
 pub(super) const LIST: &[Entry] = &[
     entry("Formant Choir", 1.000, formant_choir),
     entry("Filter FM Bass", 0.349, filter_fm_bass),
-    entry("Filter Snare", 0.428, filter_snare),
+    entry("Filter Snare", 0.5451, filter_snare),
     entry("Stereo Filter Pad", 0.158, stereo_filter_pad),
     entry("Dual Filter Pluck", 0.272, double_filter_pluck),
 ];
@@ -63,6 +63,7 @@ fn filter_fm_bass() -> Patch {
         &[1, 4],
     );
     p.mono(MONO, 0.0);
+    p.output(0.6918);
     p
 }
 

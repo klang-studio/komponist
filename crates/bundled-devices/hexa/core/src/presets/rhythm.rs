@@ -42,6 +42,7 @@ fn trance_gate() -> Patch {
     p.pan(&[(1, -0.4), (2, 0.4)]);
     p.wet(DELAY, 0.25);
     p.wet(REVERB, 0.3);
+    p.output(0.8414);
     p
 }
 
@@ -89,6 +90,7 @@ fn bubble_bass() -> Patch {
     p.route(ModTarget::OpFold(0), slot(blub, 0.45));
     p.filter(lowpass(2500.0, 0.15).db24().keytrack(0.5));
     p.mono(MONO, 0.0);
+    p.output(0.8318);
     p
 }
 

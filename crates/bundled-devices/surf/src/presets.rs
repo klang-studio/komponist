@@ -26,6 +26,7 @@ pub fn presets() -> &'static [Preset] {
             name: "Wavetable Bass",
             category: Some("Bass"),
             changes: &[
+                ("volume", -11.8),
                 ("osc_a_table", table::SYNC),
                 ("osc_a_pos", 0.2),
                 ("osc_b_table", table::BASIC),
@@ -51,6 +52,7 @@ pub fn presets() -> &'static [Preset] {
             name: "Growl Bass",
             category: Some("Bass"),
             changes: &[
+                ("volume", -7.4),
                 ("osc_a_table", table::FM),
                 ("osc_a_pos", 0.4),
                 ("osc_b_table", table::FOLD),
@@ -78,6 +80,7 @@ pub fn presets() -> &'static [Preset] {
             name: "Hollow Sub",
             category: Some("Bass"),
             changes: &[
+                ("volume", -11.1),
                 ("osc_a_table", table::HOLLOW),
                 ("osc_a_pos", 0.3),
                 ("osc_b_table", table::BASIC),
@@ -119,6 +122,7 @@ pub fn presets() -> &'static [Preset] {
             name: "Glass Keys",
             category: Some("Tasten"),
             changes: &[
+                ("volume", -11.2),
                 ("osc_a_table", table::GLASS),
                 ("osc_a_pos", 0.3),
                 ("osc_b_table", table::BASIC),
@@ -144,6 +148,7 @@ pub fn presets() -> &'static [Preset] {
             name: "Organ Drift",
             category: Some("Tasten"),
             changes: &[
+                ("volume", -14.7),
                 ("osc_a_table", table::ORGAN),
                 ("osc_a_pos", 0.5),
                 ("osc_b_table", table::ORGAN),
@@ -170,6 +175,7 @@ pub fn presets() -> &'static [Preset] {
             name: "Bell Keys",
             category: Some("Tasten"),
             changes: &[
+                ("volume", -14.2),
                 ("osc_a_table", table::FM),
                 ("osc_a_pos", 0.25),
                 ("osc_b_table", table::BASIC),
@@ -194,6 +200,7 @@ pub fn presets() -> &'static [Preset] {
             name: "Comb Keys",
             category: Some("Tasten"),
             changes: &[
+                ("volume", -12.1),
                 ("osc_a_table", table::COMB),
                 ("osc_a_pos", 0.2),
                 ("osc_b_table", table::HARMONICS),
@@ -239,7 +246,7 @@ pub fn presets() -> &'static [Preset] {
                 ("unison", 3.0),
                 ("detune", 10.0),
                 ("spread", 0.7),
-                ("volume", -9.0),
+                ("volume", -12.4),
                 ("mod1_src", src::LFO1 as f64),
                 ("mod1_dst", dst::POS_A as f64),
                 ("mod1_amt", 0.3),
@@ -270,7 +277,7 @@ pub fn presets() -> &'static [Preset] {
                 ("lfo1_key", 0.0),
                 ("unison", 2.0),
                 ("detune", 12.0),
-                ("volume", -8.0),
+                ("volume", -11.9),
                 ("mod1_src", src::WHEEL as f64),
                 ("mod1_dst", dst::POS_A as f64),
                 ("mod1_amt", 0.5),
@@ -298,7 +305,7 @@ pub fn presets() -> &'static [Preset] {
                 ("mod_d", 3.0),
                 ("mod_s", 1.0),
                 ("unison", 3.0),
-                ("volume", -8.0),
+                ("volume", -9.9),
                 ("mod1_src", src::ENV3 as f64),
                 ("mod1_dst", dst::POS_A as f64),
                 ("mod1_amt", 0.7),
@@ -362,6 +369,7 @@ pub fn presets() -> &'static [Preset] {
             name: "Fold Lead",
             category: Some("Lead"),
             changes: &[
+                ("volume", -7.8),
                 ("osc_a_table", table::FOLD),
                 ("osc_a_pos", 0.3),
                 ("osc_b_table", table::FOLD),
@@ -406,6 +414,7 @@ pub fn presets() -> &'static [Preset] {
             name: "Bit Lead",
             category: Some("Lead"),
             changes: &[
+                ("volume", -8.5),
                 ("osc_a_table", table::BITS),
                 ("osc_a_pos", 0.5),
                 ("osc_b_table", table::BASIC),
@@ -426,6 +435,7 @@ pub fn presets() -> &'static [Preset] {
             name: "Glass Pluck",
             category: Some("Pluck"),
             changes: &[
+                ("volume", -8.8),
                 ("osc_a_table", table::GLASS),
                 ("osc_a_pos", 0.2),
                 ("osc_b_table", table::BASIC),
@@ -490,6 +500,7 @@ pub fn presets() -> &'static [Preset] {
             name: "Resonant Pluck",
             category: Some("Pluck"),
             changes: &[
+                ("volume", -10.0),
                 ("osc_a_table", table::RESONANCE),
                 ("osc_a_pos", 0.2),
                 ("osc_mix", 0.0),
@@ -530,7 +541,7 @@ pub fn presets() -> &'static [Preset] {
                 ("lfo2_rate", 0.05),
                 ("lfo2_key", 0.0),
                 ("unison", 2.0),
-                ("volume", -9.0),
+                ("volume", -11.2),
                 ("mod1_src", src::LFO1 as f64),
                 ("mod1_dst", dst::POS_A as f64),
                 ("mod1_amt", 0.4),
@@ -543,6 +554,7 @@ pub fn presets() -> &'static [Preset] {
             name: "Bit Glitch",
             category: Some("Ambient & Glitch"),
             changes: &[
+                ("volume", -9.1),
                 ("osc_a_table", table::BITS),
                 ("osc_a_pos", 0.7),
                 ("osc_b_table", table::SYNC),
@@ -597,6 +609,7 @@ pub fn presets() -> &'static [Preset] {
             name: "Random Bells",
             category: Some("Ambient & Glitch"),
             changes: &[
+                ("volume", -10.0),
                 ("osc_a_table", table::RANDOM),
                 ("osc_a_pos", 0.1),
                 ("osc_b_table", table::GLASS),

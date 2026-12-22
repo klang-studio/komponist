@@ -185,7 +185,8 @@ fn check_factory_presets(project: &Project, host: &dyn DeviceHost, factory: &Plu
                 .unwrap()
                 .state
                 .expect("factory preset state");
-            // The Bass preset is deliberately gentler for the demo's pre-fader kick, the Lead has a
+            // The synth volumes set the levels feeding the demo effects.
+            // The Bass compressor is deliberately gentler for the demo's pre-fader kick, the Lead has a
             // mod-wheel wobble and the Keys a mod-wheel vibrato. The cello uses key switches
             // and an authored dynamics envelope. The tenor uses MIDI breath and growl,
             // and the trumpet plays polyphonic chords. Steel sets the chord window to
@@ -194,7 +195,9 @@ fn check_factory_presets(project: &Project, host: &dyn DeviceHost, factory: &Plu
                 (track, expected),
                 (pick::TRACK, pick::PRESET)
                     | (pick::BASS, pick::FINGER)
-                    | ("Bass", "Ducking")
+                    | ("Bass", "Ducking" | "Fat Saw")
+                    | ("Pad", "Wide Pad")
+                    | ("Vowel Pad", "Vowel Pad")
                     | ("Lead", "Saw Lead")
                     | ("Keys", "E-Piano")
                     | ("Tenor", "Tenor Sax")

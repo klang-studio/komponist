@@ -26,7 +26,7 @@ pub(super) fn add_track(
         (TRACK, PRESET),
         &[("window", 0.)],
         0,
-        (-6., -0.2),
+        (-12.02, -0.2),
         &[
             (0, 4, 91, &[40][..]),
             (5, 1, 80, PALM_MUTE),
@@ -45,7 +45,7 @@ pub(super) fn add_track(
         (FUNK, CLEAN),
         &[],
         192,
-        (-10., 0.24),
+        (-16.02, 0.24),
         &[
             (3, 1, 87, &[55, 59, 62]),
             (6, 1, 80, PALM_MUTE),
@@ -65,7 +65,7 @@ pub(super) fn add_track(
         (BASS, FINGER),
         &[("legato", 1.)],
         192,
-        (-10., 0.),
+        (-16.02, 0.),
         &[
             (0, 3, 95, &[28]),
             // Overlap E1 and G1 on the lowest string for a hammer-on.

@@ -8,9 +8,9 @@ pub(super) const LIST: &[Entry] = &[
     entry("Harp", 0.326, harp),
     entry("Nylon Guitar", 0.330, nylon_guitar),
     entry("Steel Guitar", 0.284, steel_guitar),
-    entry("Muted Guitar", 0.512, muted_guitar),
+    entry("Muted Guitar", 0.652, muted_guitar),
     entry("Koto", 0.405, koto),
-    entry("Sitar", 0.429, sitar),
+    entry("Sitar", 0.504, sitar),
     entry("Banjo", 0.261, banjo),
     entry("Pizzicato", 0.380, pizzicato),
     entry("Hammered Dulcimer", 0.223, dulcimer),
@@ -121,6 +121,7 @@ fn koto() -> Patch {
     let flick = p.env(adsr(0.04, 0.12, 0.0, 0.1));
     p.route(ModTarget::Tune, slot(flick, 0.5));
     p.struck(0.4, -3.0);
+    p.output(0.8128);
     p
 }
 

@@ -555,3 +555,17 @@ fn upright_strikes_latch_their_model_and_respect_channels_and_ids() {
     stereo(&mut p, 512, &[]);
     assert_eq!(p.active_voices(), 0, "all sound off silences both engines");
 }
+
+#[test]
+#[ignore = "same-machine DSP comparison"]
+fn dsp_baseline() {
+    use komponist_device_core::testing::{Effect, baseline};
+    let device = Effect::new(&crate::SPEC, crate::dsp);
+    baseline::report(device, "Stage", &[48, 55, 64, 69]);
+    baseline::report(device, "Upright", &[48, 55, 64, 69]);
+}
+
+#[test]
+fn instrument_output_level() {
+    komponist_device_core::testing::assert_instrument_level(&crate::SPEC, crate::dsp, "Velvet");
+}
