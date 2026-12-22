@@ -109,7 +109,7 @@ impl StringVoice {
             let fixed = loss_delay(a as f64, w) + phase(w);
             let frac = (self.period as f64 - fixed).rem_euclid(1.);
             self.fixed[i] = (fixed + lagrange_resp(frac, w).0 - frac) as f32;
-            pol.d = (self.period - self.fixed[i]).max(8.);
+            pol.set_delay((self.period - self.fixed[i]).max(8.));
         }
     }
     pub fn tune_open(&mut self, key: u8, capo: u8, p: &Params) {

@@ -42,14 +42,19 @@ impl Stage {
         }
     }
     #[inline]
-    fn tick(&mut self, x: f32) -> f32 {
-        // Coupling capacitor (high-pass), triode-like asymmetric saturation, interstage low-pass.
-        let y = self.hp_a * (self.hp_y + x - self.hp_x);
-        self.hp_x = x;
-        self.hp_y = y;
-        let s = sat(self.gain * y + self.bias) - self.idle;
-        self.lp_y += self.lp_a * (s - self.lp_y);
-        self.lp_y
+    fn process(&mut self, b: &mut [f32; 4]) {
+        // The filters carry state across phases. Separate them so the four
+        // independent nonlinear evaluations can run in parallel.
+        for x in &mut *b {
+            self.hp_y = self.hp_a * (self.hp_y + *x - self.hp_x);
+            self.hp_x = *x;
+            *x = self.hp_y;
+        }
+        let shaped = b.map(|x| sat(self.gain * x + self.bias) - self.idle);
+        for (x, s) in b.iter_mut().zip(shaped) {
+            self.lp_y += self.lp_a * (s - self.lp_y);
+            *x = self.lp_y;
+        }
     }
 }
 
@@ -116,21 +121,20 @@ impl Amp {
     pub fn tick(&mut self, x: f32) -> f32 {
         let mut b = self.os.up(x);
         for stage in &mut self.stages[..self.count] {
-            for y in &mut b {
-                *y = stage.tick(*y);
-            }
+            stage.process(&mut b);
         }
         for band in &mut self.stack {
             for y in &mut b {
                 *y = band.tick(*y);
             }
         }
-        for v in &mut b {
-            let y = *v;
+        let drive = b.map(|y| {
             // Power amp: push-pull (symmetric) with supply sag that lowers the drive after loud passages.
             self.sag += self.sag_a * (y.abs() - self.sag);
-            let d = self.power_drive / (1.0 + self.sag_amount * self.sag);
-            *v = sat(d * y) * self.out_gain;
+            1.0 + self.sag_amount * self.sag
+        });
+        for (v, d) in b.iter_mut().zip(drive) {
+            *v = sat((self.power_drive / d) * *v) * self.out_gain;
         }
 
         self.os.down(b)
@@ -153,5 +157,23 @@ impl Amp {
         for (f, n) in self.stack.iter_mut().zip(next.stack) {
             f.update(n);
         }
+    }
+}
+
+#[test]
+fn four_phases_match_sequential_stage_processing() {
+    let mut stage = Stage::new(22., 0.2, 120., 8000., FS * 4.);
+    let mut reference = stage;
+    for mut block in [[0., 0.01, -0.02, 0.3], [0.8, -0.4, 0., 0.], [0.; 4]] {
+        let expected = block.map(|x| {
+            let y = reference.hp_a * (reference.hp_y + x - reference.hp_x);
+            reference.hp_x = x;
+            reference.hp_y = y;
+            let shaped = sat(reference.gain * y + reference.bias) - reference.idle;
+            reference.lp_y += reference.lp_a * (shaped - reference.lp_y);
+            reference.lp_y
+        });
+        stage.process(&mut block);
+        assert_eq!(block, expected);
     }
 }

@@ -75,7 +75,10 @@ pub struct Pol {
     mask: usize,
     w: usize,
     /// Buffer delay of the loop (samples): the whole period minus the loss and dispersion delays.
-    pub d: f32,
+    d: f32,
+    offset: usize,
+    weights: [f32; 4],
+    exciting: bool,
     g: f32,
     a: f32,
     gt: f32,
@@ -101,6 +104,9 @@ impl Pol {
             mask: n - 1,
             w: 0,
             d: 100.0,
+            offset: 99,
+            weights: lagrange3_weights(0.),
+            exciting: false,
             g: 0.99,
             a: -0.1,
             gt: 0.99,
@@ -195,6 +201,7 @@ impl Pol {
         };
         // replace the oldest slot
         let slot = self.exc.iter().position(|x| x.is_none()).unwrap_or(0);
+        self.exciting = true;
         self.exc[slot] = Some(Exc { wait, ..e });
         self.sleeping = false;
         self.quiet = 0;
@@ -206,14 +213,26 @@ impl Pol {
         self.apy = [0.0; MAX_AP];
         self.drive = 0.;
         self.quiet = 0;
+        self.exciting = false;
         self.exc = Default::default();
         self.energy = 0.0;
         self.sleeping = true;
     }
+    // Tension changes every 16 frames. Reuse the exact interpolation kernel
+    // between changes, but follow slides and pitch modulation sample by sample.
+    #[inline]
+    pub fn set_delay(&mut self, d: f32) {
+        if self.d != d {
+            self.d = d;
+            let r = d - 1.;
+            self.offset = r as usize;
+            self.weights = lagrange3_weights(r - self.offset as f32);
+        }
+    }
     /// One sample. `d` is the buffer delay to realise this sample (modulated by the caller).
     #[inline]
     pub fn tick(&mut self, d: f32) -> f32 {
-        self.d = d;
+        self.set_delay(d);
         if self.drive.abs() >= 1e-7 {
             self.quiet = 0;
         }
@@ -222,10 +241,8 @@ impl Pol {
         self.a += 0.01 * (self.at - self.a);
         let x = {
             // Delay d with read-before-push: index d − 1 (points around it).
-            let r = d - 1.0;
-            let i = r as usize;
-            let f = r - i as f32;
-            let c = lagrange3_weights(f);
+            let i = self.offset;
+            let c = self.weights;
             c[0] * self.ago(i - 1)
                 + c[1] * self.ago(i)
                 + c[2] * self.ago(i + 1)
@@ -243,7 +260,15 @@ impl Pol {
         }
         self.w = (self.w + 1) & self.mask;
         self.buf[self.w] = y;
-        // Excitations.
+        if self.exciting {
+            self.inject();
+        }
+        self.energy += 0.002 * (x * x - self.energy);
+        x
+    }
+    // Pulses last only a few milliseconds. Keep their slots off the sustain path.
+    #[inline(never)]
+    fn inject(&mut self) {
         for k in 0..MAX_EXC {
             if let Some(e) = &mut self.exc[k] {
                 if e.wait > 0 {
@@ -264,15 +289,14 @@ impl Pol {
                 }
             }
         }
-        self.energy += 0.002 * (x * x - self.energy);
-        x
+        self.exciting = self.exc.iter().any(Option::is_some);
     }
     /// Sleep test every block: −120 dB and no excitation pending.
     pub fn check_sleep(&mut self, block: u32) {
         if self.sleeping {
             return;
         }
-        if self.energy < 1e-12 && self.exc.iter().all(|e| e.is_none()) && self.drive.abs() < 1e-7 {
+        if self.energy < 1e-12 && !self.exciting && self.drive.abs() < 1e-7 {
             self.quiet += block;
             // A short pulse can still be travelling to the loop read head.
             // Discount the partial first block, then wait one full delay.
@@ -283,4 +307,33 @@ impl Pol {
             self.quiet = 0;
         }
     }
+}
+
+#[test]
+fn delay_tracks_fractional_slides_and_delayed_plucks() {
+    let mut pol = Pol::new(128);
+    pol.excite_after(12., 1., 1500., 6000., 0);
+    pol.excite_after(18., 0.5, 2000., 7000., 300);
+    let mut peak = 0.0_f32;
+    for frame in 0..1024 {
+        // Hold the initial pitch, slide through integer delays, then hold again.
+        let delay = 100. - (frame as f32 - 256.).clamp(0., 512.) / 16.;
+        let r = delay - 1.;
+        let i = r as usize;
+        let expected = lagrange3_weights(r.fract())
+            .into_iter()
+            .enumerate()
+            .map(|(k, weight)| weight * pol.ago(i + k - 1))
+            .sum::<f32>();
+        let sample = pol.tick(delay);
+        assert_eq!(sample, expected);
+        peak = peak.max(sample.abs());
+        assert_eq!(pol.exciting, pol.exc.iter().any(Option::is_some));
+    }
+    assert!(peak > 0.001);
+    assert!(!pol.exciting);
+    pol.excite_after(10., 1., 1500., 6000., 2);
+    pol.clear();
+    assert!(!pol.exciting);
+    assert_eq!(pol.tick(100.), 0.);
 }

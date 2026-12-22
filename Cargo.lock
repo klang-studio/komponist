@@ -3250,6 +3250,7 @@ dependencies = [
  "komponist-i18n",
  "komponist-model",
  "komponist-processor",
+ "komponist-rt",
  "realfft",
 ]
 

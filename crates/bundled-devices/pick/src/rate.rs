@@ -99,3 +99,30 @@ mod tests {
         }
     }
 }
+
+#[test]
+fn native_rate_bypasses_conversion_between_host_rate_changes() {
+    let mut rate = Rate::default();
+    for sr in [44100., FS, 96000., FS, 44100.] {
+        rate.configure(sr);
+        let mut calls = 0;
+        let frames: Vec<_> = (0..64)
+            .map(|_| {
+                rate.next(|| {
+                    calls += 1;
+                    [1., -1.]
+                })
+            })
+            .collect();
+        if sr == FS {
+            assert_eq!(calls, 64);
+            assert_eq!(rate.latency(), 0);
+            assert_eq!(frames, [[1., -1.]; 64]);
+        } else {
+            assert_ne!(calls, 64);
+            assert!(rate.latency() > 0);
+            assert!(frames[0][0].abs() < 0.001);
+            assert!((frames[63][0] - 1.).abs() < 0.001);
+        }
+    }
+}

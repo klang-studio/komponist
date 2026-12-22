@@ -604,6 +604,137 @@ mean callback time with and without 512 bent parameter mappings, changing every 
 block. Program preparation and retirement run outside the measurement. This measures the
 block-rate fan-out. Timeline ramps may emit several values per block and are covered by #76.
 
+## Pick (#617)
+
+Build the shipped CLAPs and run the test with the null audio backend. No audio or MIDI hardware is needed.
+
+```sh
+scripts/build-test-plugins.sh
+KOMPONIST_REQUIRE_FIXTURES=1 cargo test --release --locked -p komponist-app --test engine_perf \
+    pick::engine_cpu_pick -- --exact --ignored --nocapture --test-threads=1
+```
+
+Each case plays a one-bar loop at 150 BPM on one callback thread with no workers, at 48 kHz and 256 frames.
+Steel and Twelve alternate six-note Em and G eighths with a zero chord window and automatic stroke direction.
+Lead runs sixteenths through a humbucker, the 4× oversampled Lead amp and the 4×12 cabinet. Bass plays
+eighths down to B0 on the amplified five-string model. Before timing, the test checks the loaded controls,
+matches every scheduled pitch against live frets and course levels during the note, and requires track output.
+For Twelve, each of the 48 note slots requires simultaneous primary and partner activity on the same course.
+It then lets the display subscription expire. A silent or incomplete workload fails before reporting CPU load.
+
+Apple M1 Pro, macOS 27.2.1, Rust 1.100.0, release build. Three runs of 10 seconds per case. Load is the
+median of the three run medians of smoothed callback load sampled every 100 ms. It includes engine overhead.
+The range shows the lowest and highest run medians. Setup and activation are medians in milliseconds.
+
+The baseline is e6609d41f. Range, activation and total setup refer to the optimized build.
+
+| Workload | Notes checked per run | Target | Baseline | Optimized | Range | Activation | Total setup |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Steel Strummer | 48 | <1% | 2.38% | 4.62% | 1.19–4.72% | 6.42 | 21.47 |
+| Twelve-String Jangle | 48 | <1.5% | 8.56% | 6.95% | 6.79–6.95% | 6.14 | 13.99 |
+| Singing Lead | 16 | <2% | 4.52% | 4.29% | 4.09–4.30% | 6.22 | 13.88 |
+| Finger Bass | 8 | <1.5% | 4.31% | 4.23% | 4.22–4.31% | 6.87 | 14.40 |
+
+All four cases still exceeded their callback targets. Steel's median increased, with substantial run-to-run
+variation in both builds (baseline 1.51–5.59%). The null backend is sensitive to scheduling. Across the
+three runs the baseline had four callback overruns on Twelve and seven xruns overall. The optimized build
+had one overrun each on Twelve and Bass and ten xruns overall. These runs do not establish an improvement
+in playback reliability. Activation alone stayed below 10 ms. Including preset preparation exceeded the
+10 ms setup target in all cases. Steel runs first and includes the first library load. Setup excludes
+project editing and engine startup.
+
+### Isolated Pick processing
+
+A separate local A/B measurement timed four seconds of continuous rendering per model in 240-frame blocks
+at 48 kHz, including note events and copying stereo output. Eleven pairs alternated build order. Each
+case used 20 attacks at velocity 102 with a 10 ms gap and pitch wheel changes on the last two attacks.
+Steel and Twelve alternated the same chords as above. Lead cycled through MIDI 64–68 and Bass through
+28–31. These shorter patterns isolate DSP cost and differ from the engine workloads. Median processing
+time as a percentage of one core fell from 1.06% to 0.80% for Steel, 1.79% to 1.33% for Twelve, 1.41%
+to 1.13% for Lead and 1.20% to 0.90% for Bass. Stereo sample checksums matched for every pair.
+The three Pick stems and the full demo mix from `showcase::render_levels` were byte-identical across builds.
+
+### Separating callback overhead from pacing (#617)
+
+On the same M1 Pro, a local release diagnostic at 8ae0b5332 used the four engine patterns above at
+150 BPM, 48 kHz and 256 frames (5.33 ms per block). The null thread ran the same callback either on
+its normal timer or continuously without waiting. The direct DSP control used the same presets, notes,
+gates and block sizes, with a timed sleep or continuous processing. The empty control retained the
+Steel MIDI clip and removed its instrument. Each case ran paced, continuous, continuous, paced.
+Each run discarded one bar and measured two, giving 1,200 blocks per case and mode.
+
+Temporary timers measured elapsed time inside the audio slot, engine, direct device and CLAP process
+call. The table shows raw block medians in microseconds. The earlier load metric samples a smoothed
+value. Outside CLAP is the median of per-block differences between slot and CLAP times, including
+the host adapter and measurement overhead. Medians need not add up.
+
+| Workload | Paced slot | Paced outside CLAP | Paced direct DSP | Continuous slot | Continuous outside CLAP | Continuous direct DSP |
+|---|---:|---:|---:|---:|---:|---:|
+| MIDI track without instrument | 18.54 | 18.54 | — | 0.92 | 0.92 | — |
+| Steel Strummer | 226.50 | 26.67 | 184.56 | 41.83 | 1.17 | 38.54 |
+| Twelve-String Jangle | 341.21 | 24.12 | 310.46 | 68.67 | 1.21 | 69.08 |
+| Singing Lead | 219.52 | 22.67 | 179.06 | 67.21 | 1.17 | 66.58 |
+| Finger Bass | 236.08 | 24.50 | 165.02 | 61.12 | 1.17 | 55.79 |
+
+With pacing, the median per-block share inside CLAP was 88.1–92.6%. Everything outside CLAP used
+0.43–0.50% of the block budget at the median. One paced Twelve callback exceeded the deadline,
+spending 6.17 of 6.20 ms inside CLAP. Elapsed time includes any preemption inside that call.
+The timer waits themselves were outside the measured intervals. Direct DSP also took roughly
+2.7–4.8 times as long when paced. Comparing continuous DSP to a paced callback therefore overstates
+the cost of hosting. These measurements cannot distinguish core placement, clock speed, cache effects
+or preemption, or establish performance on a real audio device. Keep pacing consistent in comparisons.
+
+### Scheduling the same twelve-string workload
+
+Run the standalone example on an idle machine as the normal user. It opens no audio or MIDI devices.
+It uses the same direct DSP pattern as the Twelve control above. The CSV records denied scheduling
+requests as skipped cases. On Linux the realtime case requests SCHED_FIFO priority 80 for its thread.
+Do not elevate the whole program to collect a missing case.
+
+```sh
+cargo run --release --locked -p komponist-pick --example pick_scheduling > scheduling.csv
+```
+
+Each mode starts a fresh thread and synth in three rotated rounds. After one warm-up bar, two bars
+per round give 1,800 measured blocks per mode. The example checks the stereo checksum within a run.
+Wake delay measures time from scheduled start to actual start. DSP time covers rendering and events.
+Finish time includes wake delay and work interval management, measured from the scheduled start.
+All durations are elapsed nanoseconds in the CSV. A finish beyond 5.33 ms misses the block deadline.
+
+On the M1 Pro above (microseconds, pooled medians and 99th percentiles):
+
+| Mode | Wake median | DSP median | DSP p99 | Finish p99 |
+|---|---:|---:|---:|---:|
+| Continuous | — | 72.1 | 122.7 | 122.7 |
+| Timer (ordinary thread) | 1005.9 | 316.2 | 976.5 | 2514.4 |
+| Realtime (Mach time constraint) | 17.3 | 301.7 | 570.3 | 595.7 |
+| Workgroup (realtime plus audio work interval) | 6.0 | 80.3 | 144.7 | 165.4 |
+| Mach (workgroup plus mach_wait_until) | 5.5 | 82.2 | 147.3 | 167.4 |
+
+Timer, Realtime and Workgroup use the same timed park as the null backend. The time constraint alone
+reduced wake delay. Adding the audio work interval brought median rendering close to continuous
+processing. Switching the wait primitive had little additional effect. All paced blocks finished on
+time. These are isolated scheduling measurements. The null backend uses an ordinary timer thread,
+and the example creates its own work interval independently of the CoreAudio device workgroup.
+Compare changes between modes on each machine before comparing absolute times across CPUs.
+
+On a physical Linux x86_64 desktop (AMD Ryzen 5 5600 6-Core, kernel 7.2.14-arch1-1,
+realtime priority limit 98), all three SCHED_FIFO requests at priority 80 succeeded.
+The same workload and units yielded the following results.
+
+| Mode | Wake median | DSP median | DSP p99 | Finish p99 |
+|---|---:|---:|---:|---:|
+| Continuous | — | 79.2 | 137.6 | 137.6 |
+| Timer (ordinary thread) | 68.9 | 102.8 | 181.1 | 281.5 |
+| Realtime (SCHED_FIFO 80) | 17.0 | 101.1 | 181.9 | 296.6 |
+
+On Linux the median wake delay fell by 75%, while median DSP time changed by less than 2%.
+Wake p99 increased from 87.8 to 194.8 µs. The slowest paced block finished in 844.8 µs,
+well inside the 5,333 µs budget. No deadlines were missed. The realtime median DSP cost was
+1.90% of a core, above the 1.5% target for Twelve. Each machine produced a stable checksum
+across modes, with different checksums between platforms. These runs compare two CPU and OS
+combinations and cannot isolate the OS effect or predict hardware audio latency.
+
 ## Bundled devices (#197, #295)
 
 The sixteen shipped devices are CLAP bundles that komponist loads in-process (D11); the bridge hosts

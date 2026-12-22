@@ -19,6 +19,8 @@
 #[path = "engine_perf/bundled.rs"]
 mod bundled;
 mod common;
+#[path = "engine_perf/pick.rs"]
+mod pick;
 #[path = "engine_perf/wind.rs"]
 mod wind;
 
@@ -213,6 +215,12 @@ fn measure(name: &str, app: &mut App, buffer: u32, devices: &[DeviceId]) {
     // Settle (voices up, caches warm), then measure.
     let config = app.settings().audio.clone();
     step_for_measurement(app, &config, Duration::from_secs(1));
+    measure_playing(name, app, buffer, devices);
+}
+
+/// Measure a running, warmed-up project, then stop playback.
+fn measure_playing(name: &str, app: &mut App, buffer: u32, devices: &[DeviceId]) {
+    let config = app.settings().audio.clone();
     let stats = app.engine().stats();
     let (callbacks, overruns, xruns) = (stats.callbacks(), stats.overruns(), stats.xruns());
     stats.take_peak_load();
