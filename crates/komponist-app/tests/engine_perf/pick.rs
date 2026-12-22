@@ -61,6 +61,17 @@ impl Part {
         }
     }
 
+    fn sounding(self, frame: &[f32], course: usize) -> bool {
+        if matches!(self, Self::Twelve) {
+            // The displayed course level sums both strings. Require the same
+            // course bit in both activity masks in a single performance frame.
+            let bit = 1u8 << course;
+            frame[14] as u8 & frame[15] as u8 & bit != 0
+        } else {
+            frame[course + 6] > 1e-7
+        }
+    }
+
     fn notes(self) -> Vec<NewNote> {
         // Ten milliseconds of separation at 150 BPM keeps each new attack distinct.
         let gap = Tick(Tick::from_steps(1).0 / 10);
@@ -215,7 +226,7 @@ fn verify_notes(app: &mut App, id: DeviceId, part: Part, notes: &[NewNote]) {
                     *seen |= open.iter().enumerate().any(|(i, &key)| {
                         frame[i] > 0.
                             && key + frame[i] as u8 - 1 == note.pitch
-                            && frame[i + 6] > 1e-7
+                            && part.sounding(&frame, i)
                     });
                 }
             }
@@ -267,4 +278,18 @@ fn engine_cpu_pick() {
         );
         app.shutdown();
     }
+}
+
+#[test]
+fn twelve_requires_both_strings_on_the_expected_course() {
+    let mut frame = [0.; 16];
+    frame[11] = 0.1;
+    for (primary, partner) in [(32., 0.), (0., 32.), (32., 16.), (16., 32.)] {
+        frame[14] = primary;
+        frame[15] = partner;
+        assert!(Part::Steel.sounding(&frame, 5));
+        assert!(!Part::Twelve.sounding(&frame, 5));
+    }
+    frame[14] = 63.;
+    assert!(Part::Twelve.sounding(&frame, 5));
 }

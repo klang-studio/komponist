@@ -315,6 +315,25 @@ fn build_change_fades_for_twenty_ms_and_starts_the_octave_course() {
     assert!(strings[0].level() > 0. && strings[6].level() > 0.);
 }
 #[test]
+fn paired_activity_reports_each_sounding_string_independently() {
+    for silent in [0, 6] {
+        let mut s = instrument("Twelve-String Jangle");
+        set(&mut s, "window", 0.);
+        play(&mut s, 40, 4800);
+        let now = s.engine.now();
+        let g = &mut s.engine.guitars[2];
+        let frame = g.motion.frame(&g.strings, now);
+        assert_eq!(&frame[14..], &[1., 1.]);
+        g.strings[silent].reset();
+        let frame = g.motion.frame(&g.strings, now);
+        assert!(frame[6] > 1e-7);
+        assert_eq!(
+            &frame[14..],
+            if silent == 0 { &[0., 1.] } else { &[1., 0.] }
+        );
+    }
+}
+#[test]
 fn bridge_only_drives_free_strings() {
     for resonance in [0., 1.] {
         let mut s = Pick::new();

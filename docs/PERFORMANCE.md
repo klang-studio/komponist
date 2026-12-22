@@ -619,6 +619,7 @@ Steel and Twelve alternate six-note Em and G eighths with a zero chord window an
 Lead runs sixteenths through a humbucker, the 4× oversampled Lead amp and the 4×12 cabinet. Bass plays
 eighths down to B0 on the amplified five-string model. Before timing, the test checks the loaded controls,
 matches every scheduled pitch against live frets and course levels during the note, and requires track output.
+For Twelve, each of the 48 note slots requires simultaneous primary and partner activity on the same course.
 It then lets the display subscription expire. A silent or incomplete workload fails before reporting CPU load.
 
 Apple M1 Pro, macOS 27.2.1, Rust 1.100.0, release build. Three runs of 10 seconds per case. Load is the
