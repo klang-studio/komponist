@@ -868,14 +868,15 @@ fn automatic_key_pressure_only_overrides_the_addressed_key() {
     w.note_on(60, 80);
     w.note_on(64, 80);
     w.key_pressure(60, 0.);
-    render(&mut w, 5000);
+    // The automatic breath of the clarinet rises within about 100 ms.
+    render(&mut w, 12000);
     assert_eq!(w.slots[0].as_ref().unwrap().air, 0.);
     assert!(w.slots[1].as_ref().unwrap().air > 0.4);
     w.note_off(60);
     render(&mut w, 97000);
     assert!(w.motion().breath > 0.4);
     w.note_on(60, 80);
-    render(&mut w, 5000);
+    render(&mut w, 12000);
     assert!(w.motion().breath > 0.4);
 }
 #[test]
@@ -1236,4 +1237,348 @@ fn dsp_baseline() {
 #[test]
 fn instrument_output_level() {
     komponist_device_core::testing::assert_instrument_level(&crate::SPEC, crate::dsp, "Trumpet");
+}
+
+// Automatic breath, breath noise and slurs (#737). The targets are the
+// measurements of the CC0 recordings in the wind-breath proposal (internal
+// notes).
+
+fn preset(name: &str) -> Wind {
+    let index = SPEC.presets().iter().position(|p| p.name == name).unwrap();
+    let mut w = Wind::default();
+    apply(&mut w, index);
+    set(&mut w, "vibrato", 0.);
+    set(&mut w, "room", 0.);
+    w
+}
+/// Level in dB of 10 ms windows every millisecond, mono.
+fn envelope(w: &mut Wind, ms: usize) -> Vec<f32> {
+    let x = render(w, ms * 48 + 480);
+    (0..ms)
+        .map(|i| 20. * rms(&x[i * 48..i * 48 + 480]).max(1e-9).log10())
+        .collect()
+}
+/// Rise from −30 to −3 dB relative to the early sustain, in ms.
+fn rise_ms(e: &[f32]) -> usize {
+    let peak = e.iter().copied().fold(f32::MIN, f32::max);
+    let on = e.iter().position(|&v| v > peak - 40.).unwrap();
+    let mut sustain = e[on + 300..on + 1000].to_vec();
+    sustain.sort_by(f32::total_cmp);
+    let reference = sustain[sustain.len() / 2];
+    let cross = |db: f32| e.iter().position(|&v| v > reference + db).unwrap();
+    cross(-3.) - cross(-30.)
+}
+
+#[test]
+fn automatic_rise_follows_the_measured_family_times() {
+    // Preset, key, rise at velocity 40 and 110 in ms: proposal table for the
+    // studied four, the same measurement on the other recordings.
+    for (name, key, soft, loud) in [
+        ("Clarinet", 58, 140, 67),
+        ("Tenor Sax", 52, 52, 28),
+        ("Flute", 69, 145, 60),
+        ("Trumpet", 63, 43, 50),
+        ("Oboe", 69, 50, 59),
+        ("Bassoon", 46, 79, 38),
+        ("Horn", 53, 72, 72),
+        ("Trombone", 46, 65, 76),
+        ("Tuba", 34, 52, 135),
+    ] {
+        for (velocity, target) in [(40, soft), (110, loud)] {
+            let mut w = preset(name);
+            w.note_on(key, velocity);
+            let rise = rise_ms(&envelope(&mut w, 1400)) as f32;
+            let target = target as f32;
+            assert!(
+                (rise - target).abs() <= 0.2 * target + 6.,
+                "{name} at velocity {velocity}: {rise} ms, measured {target} ms"
+            );
+        }
+    }
+}
+
+#[test]
+fn velocity_spans_the_recorded_breath_and_dynamics_scales_it() {
+    let held = |name: &str, velocity: u8, dynamics: f64| {
+        let mut w = preset(name);
+        set(&mut w, "breathing", 0.);
+        set(&mut w, "dynamics", dynamics);
+        w.note_on(60, velocity);
+        render(&mut w, 24_000);
+        w.motion().breath
+    };
+    for (name, soft, loud) in [("Clarinet", 0.25, 0.95), ("Trumpet", 0.3, 0.94)] {
+        // Within the trend and the note's own level offset.
+        let near = |breath: f32, target: f32| (breath / target).log10().abs() * 20. < 1.6;
+        assert!(near(held(name, 40, 1.), soft), "{name} p");
+        assert!(near(held(name, 20, 1.), soft), "{name} below p");
+        assert!(near(held(name, 110, 1.), loud), "{name} f");
+        assert!(near(held(name, 75, 1.), 0.5 * (soft + loud)), "{name} mf");
+        let middle = 0.5 * (soft + loud);
+        assert!(near(held(name, 40, 0.), middle) && near(held(name, 110, 0.), middle));
+    }
+}
+
+#[test]
+fn the_fluctuation_is_random_bounded_and_reproducible() {
+    let n = 200_000;
+    let at = |seed, i: usize| breath::wander(seed, i as f32 * 0.001);
+    let x: Vec<f32> = (0..n).map(|i| at(7, i)).collect();
+    let mean = x.iter().sum::<f32>() / n as f32;
+    let sd = (x.iter().map(|v| (v - mean).powi(2)).sum::<f32>() / n as f32).sqrt();
+    assert!((0.9..1.1).contains(&sd), "sd {sd}");
+    assert!(x.iter().all(|v| v.abs() < 2.5));
+    // Slow: neighbouring milliseconds barely differ, and nothing repeats
+    // after a second the way the former two sines did.
+    let step = (1..n).map(|i| (x[i] - x[i - 1]).powi(2)).sum::<f32>() / n as f32;
+    assert!(step.sqrt() < 0.03);
+    let lag = 1000;
+    let corr = (lag..n).map(|i| x[i] * x[i - lag]).sum::<f32>() / (n - lag) as f32;
+    assert!(corr.abs() < 0.1, "correlation after 1 s: {corr}");
+    assert_eq!(at(7, 1234), x[1234]);
+    assert_ne!(at(8, 1234), x[1234]);
+    // Each note of a phrase gets its own contour; a reset repeats the phrase.
+    let notes = |w: &mut Wind| {
+        let mut out = Vec::new();
+        for _ in 0..2 {
+            w.note_on(62, 90);
+            out.push(envelope(w, 800));
+            w.note_off(62);
+            render(w, 24_000);
+        }
+        out
+    };
+    let mut w = preset("Clarinet");
+    let first = notes(&mut w);
+    let spread = first[0][300..]
+        .iter()
+        .zip(&first[1][300..])
+        .map(|(a, b)| (a - b).abs())
+        .fold(0., f32::max);
+    assert!(spread > 0.1, "repeated notes differ by {spread} dB");
+    w.reset();
+    assert_eq!(notes(&mut w), first);
+}
+
+#[test]
+fn slurs_dip_the_breath_briefly_and_are_block_independent() {
+    for (name, depth, length) in [
+        ("Trumpet", 0.3, 45),
+        ("Clarinet", 0.85, 25),
+        ("Flute", 0.85, 25),
+    ] {
+        let mut w = preset(name);
+        set(&mut w, "breathing", 0.);
+        w.note_on(67, 80);
+        render(&mut w, 24_000);
+        let before = w.motion().breath;
+        w.note_on(71, 80);
+        let mut air = Vec::new();
+        for _ in 0..100 {
+            render(&mut w, 48);
+            air.push(w.motion().breath / before);
+        }
+        let low = air.iter().copied().fold(f32::MAX, f32::min);
+        let at = air.iter().position(|&a| a == low).unwrap();
+        assert!((low - depth).abs() < 0.06, "{name}: dip to {low}");
+        assert!(
+            (length / 3..length).contains(&at),
+            "{name}: lowest at {at} ms"
+        );
+        assert!(
+            air[length + 15] > 0.93,
+            "{name}: {} after the dip",
+            air[length + 15]
+        );
+    }
+    // A breath controller keeps its own course through the slur.
+    let mut w = preset("Trumpet");
+    set(&mut w, "source", 1.);
+    w.controller(0, 2, 90);
+    w.note_on(67, 80);
+    render(&mut w, 24_000);
+    w.note_on(71, 80);
+    render(&mut w, 1000);
+    assert!((w.motion().breath - 90. / 127.).abs() < 0.001);
+    // A slurred phrase with releases renders the same for every host block.
+    let phrase = |block: usize| {
+        let mut w = preset("Trumpet");
+        let mut out = Vec::new();
+        let mut l = vec![0.; block];
+        let mut r = vec![0.; block];
+        for (i, key) in [60, 64, 67, 65, 62].into_iter().enumerate() {
+            w.note_on(key, 70 + 8 * i as u8);
+            if i > 0 {
+                w.note_off([60, 64, 67, 65][i - 1]);
+            }
+            for _ in 0..12_000 / block {
+                w.process([&[]; 2], [&mut l, &mut r]);
+                out.extend_from_slice(&l);
+            }
+        }
+        w.note_off(62);
+        for _ in 0..12_000 / block {
+            w.process([&[]; 2], [&mut l, &mut r]);
+            out.extend_from_slice(&l);
+        }
+        out
+    };
+    assert!(phrase(48) == phrase(16));
+}
+
+#[test]
+fn the_automatic_breath_fades_within_70_ms_of_the_note_off() {
+    let mut w = preset("Tenor Sax");
+    w.note_on(55, 90);
+    render(&mut w, 24_000);
+    w.note_off(55);
+    render(&mut w, 48 * 35);
+    let half = w.slots.iter().flatten().next().unwrap().air;
+    render(&mut w, 48 * 36);
+    let end: Vec<f32> = w.slots.iter().flatten().map(|v| v.air).collect();
+    assert!(half > 0.1 && half < 0.4, "{half}");
+    // Only the 3 ms control smoothing is left.
+    assert!(end.iter().all(|&a| a < 0.005), "{end:?}");
+    // A controller's breath is left to the player.
+    let mut w = preset("Tenor Sax");
+    set(&mut w, "source", 1.);
+    w.controller(0, 2, 100);
+    w.note_on(55, 90);
+    render(&mut w, 24_000);
+    w.note_off(55);
+    render(&mut w, 48 * 71);
+    let left = w.slots.iter().flatten().next().unwrap().air;
+    assert!((left - 100. / 127.).abs() < 0.001);
+}
+
+/// Power (dB) of `x` averaged over DFT bins in [lo, hi) Hz.
+fn band_power(x: &[f32], lo: f32, hi: f32) -> f32 {
+    let n = x.len();
+    let window: Vec<f32> = (0..n)
+        .map(|i| 0.5 - 0.5 * (std::f32::consts::TAU * i as f32 / n as f32).cos())
+        .collect();
+    let mut sum = 0.;
+    let mut count = 0;
+    let mut f = lo;
+    while f < hi {
+        let w = std::f64::consts::TAU * f64::from(f) / 48000.;
+        let (mut re, mut im) = (0., 0.);
+        for (i, (&v, &h)) in x.iter().zip(&window).enumerate() {
+            let (s, c) = (w * i as f64).sin_cos();
+            re += f64::from(v * h) * c;
+            im += f64::from(v * h) * s;
+        }
+        sum += re * re + im * im;
+        count += 1;
+        f += (hi - lo) / 24.;
+    }
+    10. * (sum / f64::from(count)).log10() as f32
+}
+
+#[test]
+fn breath_noise_has_the_measured_spectrum_and_follows_the_breath() {
+    // Inter-harmonic band levels of the recordings at 0.7, 3.2, 7 and 14 kHz
+    // relative to the lowest band (proposal measurements.json).
+    for (name, key, recording) in [
+        ("Clarinet", 58, [-50.7, -54.9, -63.5, -69.8]),
+        ("Tenor Sax", 52, [-53.6, -62.6, -68.6, -77.9]),
+        ("Flute", 69, [-59.0, -61.5, -69.8, -76.0]),
+        ("Trumpet", 63, [-43.0, -48.7, -66.8, -80.6]),
+    ] {
+        // The partials do not depend on the noise, so the difference of two
+        // renders is the breath noise alone.
+        let held = |noise: f64| {
+            let mut w = preset(name);
+            set(&mut w, "noise", noise);
+            w.note_on(key, 100);
+            render(&mut w, 36_000)[24_000..].to_vec()
+        };
+        let tone = held(0.);
+        let noise: Vec<f32> = held(1.).iter().zip(&tone).map(|(a, b)| a - b).collect();
+        let bands = [
+            (0., 2000.),
+            (2000., 5000.),
+            (5000., 10000.),
+            (10000., 20000.),
+        ]
+        .map(|(lo, hi)| band_power(&noise, lo, hi));
+        for i in 1..4 {
+            let got = bands[i] - bands[0];
+            let want = recording[i] - recording[0];
+            // The recordings were measured between the partials, this is the
+            // mean over each band, hence the tolerance. The former
+            // differentiated noise rose with frequency, 20–40 dB off.
+            assert!(
+                (got - want).abs() < 5.,
+                "{name} band {i}: {got} dB, measured {want} dB"
+            );
+        }
+        // Noise = 1 is the measured level: well below the tone, clearly there.
+        let ratio = 20. * (rms(&noise) / rms(&tone)).log10();
+        assert!(
+            (-45.0..-20.).contains(&ratio),
+            "{name}: noise {ratio} dB re tone"
+        );
+        // Half the breath, half the noise.
+        let mut w = preset(name);
+        set(&mut w, "source", 2.);
+        let level = |w: &mut Wind, breath: f64| {
+            set(w, "breath", breath);
+            set(w, "noise", 0.);
+            w.reset();
+            w.note_on(key, 100);
+            let a = render(w, 24_000);
+            set(w, "noise", 1.);
+            w.reset();
+            w.note_on(key, 100);
+            let b = render(w, 24_000);
+            let d: Vec<f32> = a.iter().zip(&b).map(|(a, b)| a - b).collect();
+            rms(&d[12_000..])
+        };
+        let ratio = level(&mut w, 0.4) / level(&mut w, 0.8);
+        assert!((ratio - 0.5).abs() < 0.03, "{name}: {ratio}");
+    }
+}
+
+#[test]
+fn clarinet_slurs_cross_the_register_break_without_a_hole() {
+    // Register 2 starts at B♭4 (70) on the Clarinet preset.
+    for (from, to) in [(69, 72), (72, 70), (70, 69)] {
+        let mut w = preset("Clarinet");
+        set(&mut w, "breathing", 0.);
+        w.note_on(65, 80);
+        render(&mut w, 12_000);
+        w.note_on(from, 80);
+        w.note_off(65);
+        let e = envelope(&mut w, 500);
+        w.note_on(to, 80);
+        w.note_off(from);
+        let mut pitch = Vec::new();
+        let mut after = Vec::new();
+        for _ in 0..200 {
+            after.push(20. * rms(&render(&mut w, 48)).max(1e-9).log10());
+            pitch.push(
+                w.slots
+                    .iter()
+                    .flatten()
+                    .find(|v| v.release.is_none())
+                    .unwrap()
+                    .current_pitch(),
+            );
+        }
+        let level = e[380..480].iter().sum::<f32>() / 100.;
+        // Five-millisecond RMS around the slur, as transitions.py measures it.
+        let dip = after
+            .chunks(5)
+            .take(20)
+            .map(|c| c.iter().sum::<f32>() / 5.)
+            .fold(f32::MAX, f32::min)
+            - level;
+        assert!(dip > -3., "{from}→{to}: dip {dip} dB");
+        let settled = pitch
+            .iter()
+            .position(|&p| (p - to as f32).abs() < 0.2)
+            .unwrap();
+        assert!(settled <= 60, "{from}→{to}: pitch after {settled} ms");
+    }
 }
