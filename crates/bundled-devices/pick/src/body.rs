@@ -33,10 +33,10 @@ impl Fdn {
             self.lp[i] += self.pole * (y - self.lp[i]);
             *sample = self.lp[i];
         }
-        let s: f32 = t.iter().sum::<f32>() * 0.25;
-        for (i, sample) in t.iter_mut().enumerate() {
+        let feedback = klang_dsp::matrix::householder8(t);
+        for (i, sample) in feedback.iter().enumerate() {
             let p = self.pos[i];
-            self.lines[i][p] = *sample - s + x;
+            self.lines[i][p] = *sample + x;
             self.pos[i] = if p + 1 == self.lines[i].len() {
                 0
             } else {

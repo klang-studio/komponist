@@ -3245,6 +3245,7 @@ name = "komponist-pick"
 version = "0.2.0"
 dependencies = [
  "assert_no_alloc",
+ "klang-dsp",
  "komponist-device-core",
  "komponist-i18n",
  "komponist-model",
