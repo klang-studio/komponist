@@ -8,7 +8,7 @@ use crate::Patch;
 pub(super) const LIST: &[Entry] = &[
     entry("West Coast Pluck", 0.387, west_coast_pluck),
     entry("Fold Bass", 0.545, fold_bass),
-    entry("Buchla Bongo", 0.395, bongo),
+    entry("Buchla Bongo", 0.503, bongo),
     entry("Sweep Fold Lead", 0.500, fold_sweep_lead),
     entry("Fold Pad", 0.520, fold_pad),
 ];
@@ -38,6 +38,7 @@ fn west_coast_pluck() -> Patch {
     p.pan(&[(1, -0.15), (2, 0.25)]);
     p.wet(DELAY, 0.2);
     p.wet(REVERB, 0.2);
+    p.output(0.8511);
     p
 }
 
@@ -61,6 +62,7 @@ fn fold_bass() -> Patch {
     p.route(ModTarget::OpFold(0), slot(growl, 0.4));
     p.filter(lowpass(2500.0, 0.15).db24().keytrack(0.5));
     p.mono(MONO, 0.0);
+    p.output(0.8035);
     p
 }
 
@@ -111,6 +113,7 @@ fn fold_sweep_lead() -> Patch {
     p.mono(LEGATO, 0.05);
     p.vibrato(5.2, 0.12, 0.5);
     p.wet(DELAY, 0.25);
+    p.output(0.3631);
     p
 }
 
@@ -136,6 +139,6 @@ fn fold_pad() -> Patch {
     p.unison(2, 8.0, 0.6);
     p.wet(CHORUS, 0.4);
     p.wet(REVERB, 0.4);
-    p.output(0.537);
+    p.output(0.4571);
     p
 }

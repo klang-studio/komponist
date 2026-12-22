@@ -154,8 +154,10 @@ fn lead_wobble() -> [(&'static str, f64); 6] {
 /// The Keys' E-Piano with a vibrato under the mod wheel (#462): its matrix shows velocity on
 /// the levels of operators 2 and 4 (the preset's routes 1 and 2) and LFO 2 on the tuning through
 /// the mod wheel in route 4. Silent until the wheel moves, so the mix stays as it was.
-fn keys_vibrato() -> [(&'static str, f64); 6] {
+fn keys_vibrato() -> [(&'static str, f64); 7] {
     [
+        // Match the Keys automation with the hotter E-Piano preset.
+        ("fx_level", 0.385 / 0.4737),
         // Sine, the first shape, at 5.5 Hz.
         ("lfo2_shape", 0.0),
         ("lfo2_rate", log_position(5.5, 0.01, 50.0)),
@@ -195,6 +197,13 @@ const CHORDS: [[u8; 3]; 8] = [
 
 /// Velocity of the Arp chords.
 const CHORD_VELOCITY: u8 = 84;
+
+// Night Drive was mixed with these synth output levels before the EQ,
+// sidechain compressor and sends. Keep their inputs and the mixer intact.
+fn synth_volume(db: f64) -> (&'static str, f64) {
+    use komponist_model::params::{Scale, to_normalized};
+    ("volume", to_normalized(Scale::Db, -60.0, 6.0, db))
+}
 
 fn prepare_device(
     host: &komponist_session::device_host::PluginHost,
@@ -281,7 +290,7 @@ fn build(
             d.preset("presse", "Tight Drums")?,
         ],
         vec![
-            d.preset("volt", "Fat Saw")?,
+            d.add("volt", Some("Fat Saw"), &[synth_volume(-6.0)], &[])?,
             d.preset("eq", "Warm Bass")?,
             d.add("presse", Some("Ducking"), &bass_ducking(), &[])?,
         ],
@@ -296,7 +305,7 @@ fn build(
             d.add("delay", Some("Dotted Eighths"), &[], &["mix"])?,
         ],
         vec![
-            d.add("volt", Some("Wide Pad"), &[], &["cutoff"])?,
+            d.add("volt", Some("Wide Pad"), &[synth_volume(-6.0)], &["cutoff"])?,
             d.preset("eq", "Low Cut 80 Hz")?,
         ],
         vec![

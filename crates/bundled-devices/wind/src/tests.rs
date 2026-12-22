@@ -313,7 +313,7 @@ fn preset_features_and_block_independence() {
         ];
         measured.push((
             preset.name.to_owned(),
-            features::measure(&audio, 48000., &windows),
+            features::instrument_measure(&audio, 48000., &windows),
         ));
     }
     features::check(
@@ -1208,4 +1208,9 @@ fn dsp_baseline() {
     baseline::report(device, "Clarinet", &[60, 67]);
     baseline::report(device, "Trumpet", &[60, 67]);
     baseline::report(device, "Flute", &[60, 67]);
+}
+
+#[test]
+fn instrument_output_level() {
+    komponist_device_core::testing::assert_instrument_level(&crate::SPEC, crate::dsp, "Trumpet");
 }

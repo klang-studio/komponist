@@ -5,12 +5,12 @@ use super::{Entry, entry};
 use crate::Patch;
 
 pub(super) const LIST: &[Entry] = &[
-    entry("E-Piano", 0.385, e_piano),
+    entry("E-Piano", 0.4737, e_piano),
     entry("Soft E-Piano", 0.463, e_piano_soft),
     entry("Wurli", 0.136, wurli),
     entry("Bell E-Piano", 0.507, e_piano_bell),
     entry("FM Piano", 0.343, fm_piano),
-    entry("Clavinet", 0.217, clavinet),
+    entry("Clavinet", 0.2579, clavinet),
     entry("Harpsichord", 0.428, harpsichord),
     entry("Celesta", 0.348, celesta),
     entry("Toy Piano", 0.388, toy_piano),
@@ -93,6 +93,7 @@ fn wurli() -> Patch {
             .drive_mod(velocity(0.3)),
     );
     p.struck(0.3, -3.0);
+    p.output(0.5495);
     p
 }
 
@@ -186,6 +187,7 @@ fn harpsichord() -> Patch {
     );
     p.filter(highpass(150.0, 0.0));
     p.struck(0.3, -2.0);
+    p.output(0.7674);
     p
 }
 
@@ -205,6 +207,7 @@ fn celesta() -> Patch {
         &[1, 3],
     );
     p.struck(0.4, -3.0);
+    p.output(0.7244);
     p
 }
 
@@ -274,7 +277,7 @@ fn rock_organ() -> Patch {
     p.route(ModTarget::Balance, slot(leslie, 0.5));
     p.filter(lowpass(5000.0, 0.1).drive(0.2));
     p.distort(SOFT, 16.0, 0.35, 0.8);
-    p.output(0.683);
+    p.output(0.3753);
     p
 }
 
@@ -318,6 +321,7 @@ fn accordion() -> Patch {
     p.route(ModTarget::Volume, slot(bellows, 0.07));
     // The detuned reeds apart: the musette beating moves across.
     p.pan(&[(2, -0.45), (3, 0.45)]);
+    p.output(0.861);
     p
 }
 
@@ -337,5 +341,6 @@ fn harmonium() -> Patch {
         &[1, 3],
     );
     p.filter(lowpass(2500.0, 0.0).keytrack(0.4));
+    p.output(0.7674);
     p
 }

@@ -661,6 +661,7 @@ fn presets() -> &'static [Preset] {
         Preset::new(
             "Full Bars",
             &[
+                ("volume", -8.8),
                 ("drawbar_4", 8.0),
                 ("drawbar_2_2_3", 8.0),
                 ("drawbar_2", 8.0),
@@ -703,6 +704,7 @@ fn presets() -> &'static [Preset] {
         Preset::new(
             "Flute Choir",
             &[
+                ("volume", -4.5),
                 ("model", 2.0),
                 ("stop_principal_8", 0.0),
                 ("stop_octave_4", 0.0),
@@ -743,6 +745,7 @@ fn presets() -> &'static [Preset] {
         Preset::new(
             "Trumpet Solo",
             &[
+                ("volume", -3.1),
                 ("model", 2.0),
                 ("stop_principal_8", 0.0),
                 ("stop_octave_4", 0.0),
@@ -763,6 +766,7 @@ fn presets() -> &'static [Preset] {
         Preset::new(
             "Chapel",
             &[
+                ("volume", 3.8),
                 ("model", 2.0),
                 ("stop_principal_8", 0.0),
                 ("stop_octave_4", 0.0),
@@ -796,6 +800,7 @@ fn presets() -> &'static [Preset] {
         Preset::new(
             "Tango",
             &[
+                ("volume", -4.7),
                 ("model", ACCORDION),
                 ("expression", 0.625),
                 ("acc_register", 4.0),
@@ -805,6 +810,7 @@ fn presets() -> &'static [Preset] {
         Preset::new(
             "Harmonium",
             &[
+                ("volume", -11.4),
                 ("model", ACCORDION),
                 ("expression", 0.625),
                 ("acc_build", 1.0),

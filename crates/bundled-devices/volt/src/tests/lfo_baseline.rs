@@ -139,14 +139,14 @@ fn volt_renders_match_the_committed_digests() {
     check_digests("volt", &actual, VOLT_DIGESTS);
 }
 
-/// The committed digests (Linux x86_64), from `e97f261c`, before #352. Every block split gives
+/// Linux x86_64 digests with calibrated preset levels (#732). Every block split gives
 /// the same bits, so there is one per render.
 const VOLT_DIGESTS: &[(&str, u64)] = &[
     ("lfo-matrix", 0xa10986aa51579f52),
     ("free-lfos", 0x7251f41e999a64d9),
     ("uni-shapes", 0x925038e7975e0705),
-    ("Mono Lead", 0x236b9e4d2906ec81),
-    ("Wide Pad", 0xafa582a2c9d2812e),
-    ("Wobble", 0x63f7608cdb6117d1),
-    ("Noise Wind", 0x4df84a48418bfd75),
+    ("Mono Lead", 0x3bcbead04bae4d25),
+    ("Wide Pad", 0x5e97e1cb77eb363a),
+    ("Wobble", 0x782599c3974143bd),
+    ("Noise Wind", 0x615b6c8cf7f0d405),
 ];

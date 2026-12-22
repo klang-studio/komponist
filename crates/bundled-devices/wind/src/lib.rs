@@ -19,6 +19,7 @@ mod exciter {
 pub use device::{NAME, SPEC, group_params};
 use device::{Wire, Wire::*};
 use komponist_device_core::Dsp;
+use komponist_device_core::dsp::instrument_output;
 use register::{Fingering, Range};
 use voice::Voice;
 
@@ -472,17 +473,9 @@ impl Dsp for Wind {
             }
             self.volume += smoothing * (self.level - self.volume);
             let [a, b] = self.room.tick(&self.p, sum);
-            // Keep the normal range linear and bound extreme coincident stacks.
-            let output = |x: f32| {
-                let x = x * self.volume;
-                if x.abs() < 0.8 {
-                    x
-                } else {
-                    x.signum() * (0.8 + 0.2 * ((x.abs() - 0.8) * 5.).tanh())
-                }
-            };
-            *l = output(a);
-            *r = output(b);
+            let trim = 2.0 * self.volume;
+            *l = instrument_output(a, trim);
+            *r = instrument_output(b, trim);
         }
         if self.monitor.tap.begin(left.len()) {
             self.monitor

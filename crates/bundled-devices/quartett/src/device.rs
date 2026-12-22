@@ -292,10 +292,11 @@ fn layout(t: Lang) -> DeviceLayout {
 }
 fn presets() -> &'static [Preset] {
     static PRESETS: [Preset; 12] = [
-        Preset::new("Violin Solo", &[]),
+        Preset::new("Violin Solo", &[("volume", -2.9)]),
         Preset::new(
             "Baroque Violin",
             &[
+                ("volume", -2.7),
                 ("tuning", 415.0),
                 ("vibrato", 0.18),
                 ("vibrato_onset", 420.0),
@@ -306,6 +307,7 @@ fn presets() -> &'static [Preset] {
         Preset::new(
             "Fiddle",
             &[
+                ("volume", -3.6),
                 ("vibrato", 0.2),
                 ("bow_noise", 1.2),
                 ("attack", 1.2),
@@ -315,7 +317,11 @@ fn presets() -> &'static [Preset] {
         ),
         Preset::new(
             "Ponticello Tremolo",
-            &[("articulation", 2.0), ("contact_point", 0.45)],
+            &[
+                ("volume", -3.5),
+                ("articulation", 2.0),
+                ("contact_point", 0.45),
+            ],
         ),
         Preset::new(
             "Viola Warm",
@@ -325,14 +331,23 @@ fn presets() -> &'static [Preset] {
                 ("contact_point", -0.25),
             ],
         ),
-        Preset::new("Cello Solo", &[("model", 2.0), ("wolf", 0.6)]),
+        Preset::new(
+            "Cello Solo",
+            &[("volume", 6.0), ("model", 2.0), ("wolf", 0.6)],
+        ),
         Preset::new(
             "Cello Pizzicato",
-            &[("model", 2.0), ("articulation", 3.0), ("wolf", 0.6)],
+            &[
+                ("volume", 6.0),
+                ("model", 2.0),
+                ("articulation", 3.0),
+                ("wolf", 0.6),
+            ],
         ),
         Preset::new(
             "Cello Harmonics",
             &[
+                ("volume", -3.8),
                 ("model", 2.0),
                 ("articulation", 5.0),
                 ("vibrato", 0.0),
@@ -342,6 +357,7 @@ fn presets() -> &'static [Preset] {
         Preset::new(
             "Jazz Bass",
             &[
+                ("volume", 6.0),
                 ("model", 3.0),
                 ("articulation", 3.0),
                 ("release", 2.0),
@@ -349,14 +365,19 @@ fn presets() -> &'static [Preset] {
                 ("perspective", 0.0),
             ],
         ),
-        Preset::new("Bass Arco", &[("model", 3.0)]),
+        Preset::new("Bass Arco", &[("volume", -5.3), ("model", 3.0)]),
         Preset::new(
             "Con Sordino",
-            &[("volume", -3.0), ("mute", 1.0), ("perspective", 2.0)],
+            &[("volume", 1.2), ("mute", 1.0), ("perspective", 2.0)],
         ),
         Preset::new(
             "Quartet Desk",
-            &[("model", 2.0), ("players", 1.0), ("wolf", 0.6)],
+            &[
+                ("volume", 4.3),
+                ("model", 2.0),
+                ("players", 1.0),
+                ("wolf", 0.6),
+            ],
         ),
     ];
     &PRESETS

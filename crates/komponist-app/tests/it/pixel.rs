@@ -108,6 +108,8 @@ fn sheet_patch(app: &mut App, device: DeviceId) {
         "stroke",
     );
     for (key, value) in [
+        // Keep the illustrated patch independent of factory level adjustments.
+        ("volume", -6.0),
         ("pulse_width", 1.0),
         ("chip", 1.0),
         ("bits", 4.0),

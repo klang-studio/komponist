@@ -35,9 +35,9 @@ fn add_part(
     host: &komponist_session::device_host::PluginHost,
 ) -> Result<(), String> {
     let (name, preset, bar, clip, level, pan) = match part {
-        Part::Trumpet => (BRASS, BRASS, 10, "Trumpet · Call", -10.0, -0.18),
-        Part::Tenor => (TRACK, PRESET, 2, "Tenor · Legato", -6.0, 0.18),
-        Part::Flute => (FLUTE, FLUTE, 6, "Flute · Octave", -10.0, 0.12),
+        Part::Trumpet => (BRASS, BRASS, 10, "Trumpet · Call", -16.02, -0.18),
+        Part::Tenor => (TRACK, PRESET, 2, "Tenor · Legato", -12.02, 0.18),
+        Part::Flute => (FLUTE, FLUTE, 6, "Flute · Octave", -16.02, 0.12),
     };
     let player: &[(&str, f64)] = match part {
         Part::Tenor => &[("source", 1.0), ("controller", 0.0), ("growl", 0.12)],

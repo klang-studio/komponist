@@ -23,6 +23,7 @@ use dsp::{FS, TAU, undb};
 use fretboard::*;
 use guitar::Guitar;
 use komponist_device_core::Dsp;
+use komponist_device_core::dsp::instrument_output;
 use komponist_processor::SampleTap;
 use std::sync::Arc;
 
@@ -440,7 +441,10 @@ impl Dsp for Pick {
         // Only advance can change the pending strum within this block.
         let mut deadline = e.board.deadline();
         for (left, right) in l.iter_mut().zip(r) {
-            [*left, *right] = self.rate.next(|| e.tick(&mut deadline));
+            [*left, *right] = self
+                .rate
+                .next(|| e.tick(&mut deadline))
+                .map(|x| instrument_output(x, 2.0));
         }
         let g = &e.guitars[e.active];
         self.tap.push(&g.motion.frame(&g.strings, e.now()));

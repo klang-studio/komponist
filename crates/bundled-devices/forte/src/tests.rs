@@ -564,3 +564,8 @@ fn dsp_baseline() {
     baseline::report(device, "Stage", &[48, 55, 64, 69]);
     baseline::report(device, "Upright", &[48, 55, 64, 69]);
 }
+
+#[test]
+fn instrument_output_level() {
+    komponist_device_core::testing::assert_instrument_level(&crate::SPEC, crate::dsp, "Velvet");
+}

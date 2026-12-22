@@ -102,14 +102,83 @@ pub fn instrument_features(p: &mut dyn Processor, rate: f32) -> Features {
         512,
         &instrument_phrase(rate),
     );
-    measure(
+    let mut features = instrument_measure(
         &out,
         rate,
         &[
             ("body", window(0.0, 0.5, rate)),
             ("tail", window(0.5, 1.0, rate)),
         ],
-    )
+    );
+    // A longer, full-velocity chord also catches pads that are still
+    // opening when the standard phrase releases.
+    p.reset();
+    let chord = [36, 55, 64, 72].map(|key| {
+        (
+            0,
+            EventKind::NoteOn {
+                key,
+                velocity: 127,
+                channel: 0,
+                note_id: NOTE_ID_NONE,
+            },
+        )
+    });
+    let held = render_processor(p, rate, super::frames(2.0, rate), 512, &chord);
+    assert!(held.iter().flatten().all(|x| x.is_finite()));
+    features.insert(
+        "held.peak".into(),
+        db(held
+            .iter()
+            .flatten()
+            .map(|x| f64::from(x.abs()))
+            .fold(0.0, f64::max)),
+    );
+    features.insert("held.k100".into(), weighted_level(&held));
+    features
+}
+
+/// Highest 100 ms of stereo K-weighted energy, in dB. A short window keeps
+/// the silence after a pluck or a drum hit out of its level estimate. This
+/// is a preset matching metric, not integrated programme loudness.
+pub fn instrument_measure(
+    out: &Stereo,
+    rate: f32,
+    windows: &[(&str, std::ops::Range<usize>)],
+) -> Features {
+    assert_eq!(rate, 48_000.0, "K-weighting coefficients assume 48 kHz");
+    let mut features = measure(out, rate, windows);
+    features.insert("level.k100".into(), weighted_level(out));
+    features
+}
+
+fn weighted_level(out: &Stereo) -> f64 {
+    let mut energy = vec![0.0; out[0].len()];
+    for channel in out {
+        // BS.1770 shelf and high pass, with continuous state across windows.
+        let mut shelf = [0.0; 2];
+        let mut high = [0.0; 2];
+        for (sum, &sample) in energy.iter_mut().zip(channel) {
+            let v = f64::from(sample) + 1.69065929318241 * shelf[0] - 0.73248077421585 * shelf[1];
+            let y =
+                1.53512485958697 * v - 2.69169618940638 * shelf[0] + 1.19839281085285 * shelf[1];
+            shelf = [v, shelf[0]];
+            let v = y + 1.99004745483398 * high[0] - 0.99007225036621 * high[1];
+            *sum += (v - 2.0 * high[0] + high[1]).powi(2);
+            high = [v, high[0]];
+        }
+    }
+    const WINDOW: usize = 4800;
+    let mut sum = 0.0;
+    let mut loudest = 0.0_f64;
+    for (i, &value) in energy.iter().enumerate() {
+        sum += value;
+        if i >= WINDOW {
+            sum -= energy[i - WINDOW];
+        }
+        loudest = loudest.max(sum);
+    }
+    db((loudest / WINDOW as f64).sqrt())
 }
 
 fn db(x: f64) -> f64 {
@@ -197,6 +266,24 @@ pub fn check(crate_name: &str, path: &Path, actual: Vec<(String, Features)>) {
     let count = actual.len();
     let actual: BTreeMap<String, Features> = actual.into_iter().collect();
     assert_eq!(actual.len(), count, "preset names must be unique");
+    // Check the listening range even when refreshing the references. For
+    // slow attacks count the louder of the ordinary phrase and the held
+    // chord, allowing 3 dB for the latter's higher velocity. Leave room
+    // below the chord target (−14 dB) for solo instruments and drum kits.
+    for (name, features) in &actual {
+        if let Some(&level) = features.get("level.k100") {
+            let matched = level.max(features.get("held.k100").copied().unwrap_or(level) - 3.0);
+            assert!(
+                (-21.0..=-11.0).contains(&matched),
+                "{name}: {matched} dB K-weighted"
+            );
+            for (key, &value) in features {
+                if key.ends_with(".peak") {
+                    assert!(value < -0.3, "{name} {key}: {value} dBFS");
+                }
+            }
+        }
+    }
     let regenerate = format!("{UPDATE_ENV}=1 cargo test -p {crate_name} preset_features");
     if updating() {
         std::fs::create_dir_all(path.parent().expect("a file in a folder")).unwrap();

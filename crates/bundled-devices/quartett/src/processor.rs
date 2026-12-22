@@ -6,6 +6,7 @@ use crate::{
     output::{Converter, Room},
     player::{Params, ensemble::Desk},
 };
+use komponist_device_core::dsp::instrument_output;
 use komponist_device_core::{Dsp, INITIAL_RATE, SAMPLE_RATES};
 const FADE: usize = crate::SAMPLE_RATE as usize / 50; // 20 ms at the instrument rate
 const MODELS: [Kind; 4] = [Kind::Violin, Kind::Viola, Kind::Cello, Kind::Bass];
@@ -99,7 +100,16 @@ impl Bank {
             }
             self.left -= 1;
         }
-        self.gain += (patch.volume - self.gain) * 0.004;
+        // A pluck excites the bridge only once. Compensate on the output
+        // side so the string excitation stays intact. Follow key switches
+        // as well as presets, with the same smoothing as the volume knob.
+        let player = &self.desks[self.active].players[0].player;
+        let trim = match (player.p.art, player.m.kind) {
+            (Art::Pizz, Kind::Cello) => 2.8,
+            (Art::Pizz, Kind::Bass) => 1.7,
+            _ => 1.0,
+        };
+        self.gain += (patch.volume * trim - self.gain) * 0.004;
         for (x, filter) in frame.iter_mut().zip(&mut self.tilt) {
             *x = filter.tick(*x) * self.gain;
         }
@@ -415,7 +425,10 @@ impl Dsp for Processor {
             return;
         };
         for (left, right) in l.iter_mut().zip(r) {
-            [*left, *right] = self.converter.next(|| bank.tick(&self.patch));
+            [*left, *right] = self
+                .converter
+                .next(|| bank.tick(&self.patch))
+                .map(|x| instrument_output(x, 2.0));
         }
         self.motion
             .publish(&bank.desks[bank.active].players[0], l.len(), self.rate);

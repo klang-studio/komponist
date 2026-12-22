@@ -5,9 +5,9 @@ use super::{Entry, entry};
 use crate::Patch;
 
 pub(super) const LIST: &[Entry] = &[
-    entry("Bass Drum", 0.181, kick),
-    entry("Snare", 0.476, snare),
-    entry("Hi-Hat", 0.288, hi_hat),
+    entry("Bass Drum", 0.2305, kick),
+    entry("Snare", 0.6062, snare),
+    entry("Hi-Hat", 0.3668, hi_hat),
     entry("Tom", 0.232, tom),
     entry("Cymbal", 0.289, cymbal),
     entry("Laser", 0.233, laser),
@@ -16,8 +16,8 @@ pub(super) const LIST: &[Entry] = &[
     entry("Drone", 0.555, drone),
     entry("UFO", 0.195, ufo),
     entry("Ring Bell", 0.496, ring_bell),
-    entry("Robot", 0.445, robot),
-    entry("Ring Lead", 0.333, ring_lead),
+    entry("Robot", 0.5667, robot),
+    entry("Ring Lead", 0.4982, ring_lead),
     entry("Surf", 0.446, surf),
     entry("Clap", 0.747, clap),
     entry("Noise Sweep", 1.000, noise_sweep),
@@ -126,6 +126,7 @@ fn cymbal() -> Patch {
     );
     p.filter(highpass(3000.0, 0.1).db24());
     p.pan(&[(1, -0.3), (3, 0.3)]);
+    p.output(0.7079);
     p
 }
 
@@ -218,6 +219,7 @@ fn drone() -> Patch {
     p.route(ModTarget::OpFeedback(3), slot(slow, 0.4));
     p.filter(lowpass(700.0, 0.5).db24().cutoff_mod(slot(slow, 15.0)));
     p.pan(&[(1, -0.4), (2, 0.4)]);
+    p.output(0.8222);
     p
 }
 
