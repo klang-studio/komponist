@@ -16,6 +16,19 @@ ROOT = Path(__file__).resolve().parent
 RATE = 24000
 
 
+def check_pitch(path, note, fundamental, body):
+    """Reject a recording whose partials sit closer to a neighbouring semitone than to its note.
+
+    The partial search below is narrower than a semitone, so a mislabelled file would
+    otherwise give a profile made of the gaps between its partials.
+    """
+    def strength(f):
+        bins = [round(h*f*8192/RATE) for h in range(1, 81) if h*f < 5000]
+        return np.mean([body[max(1, k-1):k+2].max() for k in bins])
+    if strength(fundamental) < max(strength(fundamental*2**(s/12)) for s in (-1, 1)):
+        raise ValueError(f'{path.name} does not sound at note {note}')
+
+
 def profile(path, note, smoothing):
     rate, x = wavfile.read(path)
     x = x.astype(float)
@@ -28,6 +41,7 @@ def profile(path, note, smoothing):
     width = max(1000, int(5*RATE/fundamental))
     frames = np.lib.stride_tricks.sliding_window_view(np.pad(x, width//2), width)[::240][:161]
     fft = abs(np.fft.rfft(frames*np.hanning(width), 8192))
+    check_pitch(path, note, fundamental, fft[25:100].mean(axis=0))
     partials = np.zeros((80, 161))
     for i in range(80):
         freq = (i+1)*fundamental
