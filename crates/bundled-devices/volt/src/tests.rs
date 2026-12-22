@@ -1418,29 +1418,29 @@ fn golden_hashes() -> Vec<u64> {
         .collect()
 }
 
-/// Recorded before the voice became generic over the oscillator (#107). `libm` differs between
-/// platforms, so the hashes hold on Linux x86_64 only.
+/// Linux x86_64 reference for the shared voice (#107) with calibrated preset levels (#732).
+/// Other platforms use different math libraries.
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 const GOLDEN: &[u64] = &[
     0x383f1855d444e4d5,
     0x421301a646ae40fb,
     0x8b663e8295a4a765,
     0xdd1907f812726eb1,
-    0x42bd62e5947bdfe9,
-    0x612874d0d13f2e45,
-    0x2a635e685574e479,
-    0x4876f0ff1f301ec9,
-    0xa26cf27dbd8725b8,
-    0x1c6b776d8166fbbd,
-    0x5830a2e5718ba971,
+    0x6eb993d86b28cfad,
+    0x1022e20e406c8d71,
+    0x6b4d84ecacbc1841,
+    0xae1b4b29128f30b5,
+    0xf3d2c49679f4cffa,
+    0xb486a650ee739095,
+    0xdf98cf0fff4057bd,
     0xea3a2863456e254d,
-    0x09d1e2889d2c2bc9,
-    0x81aa22dcebceb25d,
+    0xd790c9531ef4fb71,
+    0x78561027db96a0cd,
 ];
 
 #[test]
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-fn volt_renders_bit_for_bit_as_before_the_shared_voice() {
+fn volt_renders_match_the_linux_reference() {
     let hashes = golden_hashes();
     assert_eq!(hashes, GOLDEN, "volt's output changed: {hashes:#x?}");
 }

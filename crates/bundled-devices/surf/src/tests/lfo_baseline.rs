@@ -146,14 +146,14 @@ fn surf_renders_match_the_committed_digests() {
     check_digests("surf", &actual, SURF_DIGESTS);
 }
 
-/// The committed digests (Linux x86_64), from `e97f261c`, before #352. Every block split gives
+/// Linux x86_64 digests with calibrated preset levels (#732). Every block split gives
 /// the same bits, so there is one per render.
 const SURF_DIGESTS: &[(&str, u64)] = &[
     ("lfo-matrix", 0x2cc2d769a9704901),
     ("free-lfos", 0x5eb6144bd547993d),
-    ("Growl Bass", 0x08ceb18e9acaaf5e),
-    ("Vowel Pad", 0x0bf2691e965f05c5),
+    ("Growl Bass", 0x6d3e2b6b1db9d770),
+    ("Vowel Pad", 0x9825f91f0aacbcac),
     ("Random Drift", 0x0ff4e4bf16b81678),
     ("Pulse Lead", 0x9831ca2cf22a5956),
-    ("Bit Glitch", 0x63854631a7338529),
+    ("Bit Glitch", 0x22690ac38e8b51bd),
 ];

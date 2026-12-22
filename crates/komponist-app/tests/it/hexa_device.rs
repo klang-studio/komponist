@@ -1338,6 +1338,8 @@ fn snapshot_pages(lang: Lang, results: &mut SnapshotResults) {
     // Set the values as part of the CLAP state used to open the fixture.
     let (defaults, device) = app_with_hexa("E-Piano");
     let edits = [
+        // Keep the illustrated patch independent of factory level adjustments.
+        ("volume", 0.385),
         ("op2_attack", 0.08),
         ("op2_decay", 1.2),
         ("op2_sustain", 0.4),

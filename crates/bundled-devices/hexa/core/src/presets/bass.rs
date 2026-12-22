@@ -11,7 +11,7 @@ pub(super) const LIST: &[Entry] = &[
     entry("Fretless", 0.464, fretless),
     entry("Acid Bass", 0.087, acid_bass),
     entry("Square Bass", 0.558, square_bass),
-    entry("Analog Bass", 0.493, analog_bass),
+    entry("Analog Bass", 0.5726, analog_bass),
     entry("Reese Bass", 0.280, reese_bass),
     entry("Sub Bass", 0.894, sub_bass),
     entry("Wobble Bass", 0.114, wobble_bass),
@@ -38,6 +38,7 @@ fn fm_bass() -> Patch {
         &[1, 3],
     );
     p.struck(0.25, -3.0);
+    p.output(0.8414);
     p
 }
 
@@ -81,6 +82,7 @@ fn finger_bass() -> Patch {
             .keytrack(0.5)
             .cutoff_mod(velocity(18.0)),
     );
+    p.output(0.6998);
     p
 }
 
@@ -105,6 +107,7 @@ fn fretless() -> Patch {
     p.vibrato(4.8, 0.1, 0.5);
     p.filter(lowpass(900.0, 0.35).keytrack(0.5));
     p.mono(LEGATO, 0.06);
+    p.output(0.8035);
     p
 }
 
@@ -134,7 +137,7 @@ fn acid_bass() -> Patch {
     p.mono(LEGATO, 0.07);
     // Through a distortion pedal, as the 303 usually was.
     p.distort(SOFT, 12.0, 0.2, 0.5);
-    p.output(0.51);
+    p.output(0.2334);
     p
 }
 
@@ -158,6 +161,7 @@ fn square_bass() -> Patch {
             .cutoff_mod(velocity(12.0)),
     );
     p.mono(MONO, 0.0);
+    p.output(0.8318);
     p
 }
 
@@ -209,6 +213,7 @@ fn reese_bass() -> Patch {
     p.pan(&[(1, -0.25), (2, 0.25)]);
     p.mono(MONO, 0.0);
     p.unison(2, 12.0, 0.6);
+    p.output(0.7413);
     p
 }
 
@@ -227,6 +232,7 @@ fn sub_bass() -> Patch {
         &[1, 3],
     );
     p.mono(MONO, 0.0);
+    p.output(0.6095);
     p
 }
 
@@ -253,6 +259,7 @@ fn wobble_bass() -> Patch {
             .cutoff_mod(slot(wobble, 24.0)),
     );
     p.mono(MONO, 0.0);
+    p.output(0.6683);
     p
 }
 
@@ -291,6 +298,7 @@ fn sync_bass() -> Patch {
     p.route(ModTarget::OpLevel(1), slot(sweep, 0.6));
     p.filter(lowpass(2500.0, 0.2).keytrack(0.5));
     p.mono(MONO, 0.0);
+    p.output(0.8222);
     p
 }
 
@@ -319,6 +327,6 @@ fn distorted_bass() -> Patch {
     );
     p.mono(MONO, 0.0);
     p.distort(HARD, 18.0, 0.5, 0.6);
-    p.output(0.511);
+    p.output(0.1988);
     p
 }

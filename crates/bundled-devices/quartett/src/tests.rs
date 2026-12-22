@@ -235,7 +235,7 @@ fn preset_features_and_block_independence() {
         ];
         measured.push((
             preset.name.to_owned(),
-            features::measure(&audio, 48000., &windows),
+            features::instrument_measure(&audio, 48000., &windows),
         ));
     }
     features::check(
@@ -264,4 +264,13 @@ fn dsp_baseline() {
     let instrument = Effect::new(&SPEC, dsp);
     baseline::report(instrument, "Violin Solo", &[69, 71]);
     baseline::report(instrument, "Quartet Desk", &[43, 50, 57]);
+}
+
+#[test]
+fn instrument_output_level() {
+    komponist_device_core::testing::assert_instrument_level(
+        &crate::SPEC,
+        crate::dsp,
+        "Violin Solo",
+    );
 }

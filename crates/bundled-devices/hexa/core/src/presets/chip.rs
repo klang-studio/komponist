@@ -12,11 +12,11 @@ pub(super) const LIST: &[Entry] = &[
     entry("Duty Cycle", 0.171, duty_cycle),
     entry("NES Triangle", 0.505, nes_triangle),
     entry("Chip Arp Maj7", 0.174, chip_arp),
-    entry("Chip Snare", 0.321, chip_snare),
+    entry("Chip Snare", 0.3361, chip_snare),
     entry("Power-Up", 0.171, power_up),
     entry("Coin", 0.178, coin),
     entry("Gameboy Lead", 0.468, gameboy_lead),
-    entry("Chip Echo", 0.180, chip_echo),
+    entry("Chip Echo", 0.1929, chip_echo),
     entry("SID Sweep", 0.171, sid_sweep),
 ];
 
@@ -47,7 +47,7 @@ fn duty_cycle() -> Patch {
     let flip = p.lfo(lfo(LfoSquare, 8.0));
     p.route(ModTarget::OpLevel(1), slot(flip, 0.375));
     p.crush(4.0, 22_050.0, 0.6);
-    p.output(0.566);
+    p.output(0.4148);
     p
 }
 
@@ -86,7 +86,7 @@ fn chip_arp() -> Patch {
     p.route(ModTarget::Tune, slot(slow, 3.5));
     p.route(ModTarget::Tune, slot(fast, 2.0));
     p.crush(4.0, 22_050.0, 0.6);
-    p.output(0.554);
+    p.output(0.3745);
     p
 }
 
@@ -123,7 +123,7 @@ fn power_up() -> Patch {
     let climb = p.env(adsr(1.0, 0.1, 1.0, 0.1));
     p.route(ModTarget::Tune, slot(climb, 12.0));
     p.crush(4.0, 22_050.0, 0.6);
-    p.output(0.550);
+    p.output(0.3276);
     p
 }
 
@@ -138,7 +138,7 @@ fn coin() -> Patch {
     });
     p.route(ModTarget::Tune, slot(step, 5.0));
     p.crush(4.0, 22_050.0, 0.6);
-    p.output(0.645);
+    p.output(0.5553);
     p
 }
 
@@ -151,7 +151,7 @@ fn gameboy_lead() -> Patch {
     p.route(ModTarget::Tune, slot(vibrato, 0.3));
     p.mono(LEGATO, 0.03);
     p.crush(4.0, 16_000.0, 0.6);
-    p.output(0.526);
+    p.output(0.2857);
     p
 }
 
@@ -191,5 +191,6 @@ fn sid_sweep() -> Patch {
     );
     p.mono(LEGATO, 0.08);
     p.crush(8.0, 24_000.0, 0.3);
+    p.output(0.5754);
     p
 }

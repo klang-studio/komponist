@@ -183,6 +183,7 @@ fn choir() -> Patch {
     p.filter(bandpass(850.0, 0.3));
     // Two singers apart.
     p.pan(&[(1, -0.4), (3, 0.4)]);
+    p.output(0.8035);
     p
 }
 
@@ -229,6 +230,7 @@ fn pwm_pad() -> Patch {
     // Classic: the two PWM layers hard apart.
     p.pan(&[(1, -0.6), (3, 0.6)]);
     p.unison(2, 8.0, 1.0);
+    p.output(0.8511);
     p
 }
 
@@ -277,6 +279,7 @@ fn evolving_pad() -> Patch {
     p.route(ModTarget::OpLevel(3), slot(drift, 0.06));
     p.route(ModTarget::Balance, slot(drift, 0.4));
     p.filter(lowpass(1600.0, 0.3).cutoff_mod(slot(drift, 18.0)));
+    p.output(0.7852);
     p
 }
 

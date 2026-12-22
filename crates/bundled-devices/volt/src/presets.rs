@@ -22,6 +22,7 @@ pub fn presets() -> &'static [Preset] {
             name: "Fat Saw",
             category: Some("Bass"),
             changes: &[
+                ("volume", -13.6),
                 ("osc_b_oct", -1.0),
                 ("cutoff", 900.0),
                 ("env_amount", 0.4),
@@ -32,6 +33,7 @@ pub fn presets() -> &'static [Preset] {
             name: "Sub Rumble",
             category: Some("Bass"),
             changes: &[
+                ("volume", -15.4),
                 ("osc_a_wave", 0.0),
                 ("osc_b_wave", 0.0),
                 ("osc_mix", 0.3),
@@ -55,6 +57,7 @@ pub fn presets() -> &'static [Preset] {
             name: "Acid Pluck",
             category: Some("Bass"),
             changes: &[
+                ("volume", -4.6),
                 ("mode", 1.0),
                 ("glide", 0.06),
                 ("osc_a_wave", 2.0),
@@ -77,6 +80,7 @@ pub fn presets() -> &'static [Preset] {
             name: "Mono Lead",
             category: Some("Lead"),
             changes: &[
+                ("volume", -11.9),
                 ("mode", 2.0),
                 ("glide", 0.04),
                 ("osc_a_wave", 3.0),
@@ -98,6 +102,7 @@ pub fn presets() -> &'static [Preset] {
             name: "Wide Pad",
             category: Some("Pad"),
             changes: &[
+                ("volume", -14.3),
                 ("osc_a_wave", 3.0),
                 ("osc_b_wave", 2.0),
                 ("osc_b_fine", 0.0),
@@ -125,6 +130,7 @@ pub fn presets() -> &'static [Preset] {
             name: "Brass Stab",
             category: Some("Brass"),
             changes: &[
+                ("volume", -13.1),
                 ("osc_a_wave", 2.0),
                 ("osc_b_wave", 2.0),
                 ("osc_b_fine", 7.0),
@@ -146,6 +152,7 @@ pub fn presets() -> &'static [Preset] {
             name: "Wobble",
             category: Some("Bass"),
             changes: &[
+                ("volume", -8.4),
                 ("mode", 1.0),
                 ("osc_b_oct", -1.0),
                 ("sub_level", 0.3),
@@ -186,6 +193,7 @@ pub fn presets() -> &'static [Preset] {
             name: "Kick Bass",
             category: Some("Bass"),
             changes: &[
+                ("volume", -9.5),
                 ("osc_a_wave", 0.0),
                 ("osc_mix", 0.0),
                 ("sub_level", 0.3),
@@ -208,6 +216,7 @@ pub fn presets() -> &'static [Preset] {
             name: "Noise Wind",
             category: Some("FX"),
             changes: &[
+                ("volume", -2.9),
                 ("osc_a_wave", 0.0),
                 ("osc_b_wave", 0.0),
                 ("osc_b_oct", -3.0),

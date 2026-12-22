@@ -13,7 +13,7 @@ pub(super) const LIST: &[Entry] = &[
     entry("Star Field", 0.838, star_field),
     entry("Breath Pad", 0.813, breath_pad),
     entry("Slow-Motion Pad", 0.307, slow_motion_pad),
-    entry("Glitch Stutter", 0.234, glitch_stutter),
+    entry("Glitch Stutter", 0.2879, glitch_stutter),
     entry("Data Stream", 0.359, data_stream),
     entry("Glitch Pluck", 0.213, glitch_pluck),
     entry("Interference", 0.219, interference),
@@ -42,6 +42,7 @@ fn crystal_rain() -> Patch {
     p.struck(0.3, -2.0);
     p.echo(0.3, 0.5, 0.3, true);
     p.hall(6.0, 0.4, 0.5);
+    p.output(0.6237);
     p
 }
 
@@ -158,7 +159,7 @@ fn breath_pad() -> Patch {
     p.pan(&[(1, -0.4), (2, 0.4)]);
     p.wet(CHORUS, 0.3);
     p.hall(6.0, 0.4, 0.5);
-    p.output(0.494);
+    p.output(0.3924);
     p
 }
 
@@ -188,7 +189,7 @@ fn slow_motion_pad() -> Patch {
     p.pan(&[(1, -0.4), (3, 0.4)]);
     p.wet(CHORUS, 0.3);
     p.hall(8.0, 0.4, 0.5);
-    p.output(0.350);
+    p.output(0.2878);
     p
 }
 
@@ -245,7 +246,7 @@ fn data_stream() -> Patch {
     p.route(ModTarget::OpLevel(1), slot(chatter, 0.1));
     p.filter(bandpass(2000.0, 0.3).keytrack(0.5));
     p.crush(8.0, 12_000.0, 0.5);
-    p.output(0.508);
+    p.output(0.4035);
     p
 }
 
@@ -268,6 +269,7 @@ fn glitch_pluck() -> Patch {
     p.route(ModTarget::OpDepth(1, 0), slot(ModSource::Random, 0.4));
     p.crush(5.0, 6_000.0, 0.6);
     p.echo(0.125, 0.3, 0.25, true);
+    p.output(0.9772);
     p
 }
 
