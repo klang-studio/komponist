@@ -36,14 +36,13 @@ pub fn colour(p: &Controls, n: f32, h: usize, f: f32) -> f32 {
     if jet::active(p) {
         return tilt.sqrt() * jet::colour(p, h, f);
     }
-    let span = if p[WwExciter] > 0. {
-        1. + 3. * (1. - taper)
-    } else {
-        1.
-    };
-    let edge = 12. * (3. - taper).log2();
-    let low = (0.5 + (edge - (n - size)) / span).clamp(0., 1.);
-    let parity = if h.is_multiple_of(2) {
+    // The single reed blends the measured clarinet spectra with the weight
+    // (1 − taper), and those already carry the cylinder's weak even partials.
+    // Only the double reed, measured on conical bores, needs them added.
+    let parity = if p[WwExciter] > 0. && h.is_multiple_of(2) {
+        let span = 1. + 3. * (1. - taper);
+        let edge = 12. * (3. - taper).log2();
+        let low = (0.5 + (edge - (n - size)) / span).clamp(0., 1.);
         1. - (0.12 + 0.73 * low) * (1. - taper)
     } else {
         1.

@@ -495,6 +495,29 @@ fn pressure_brightens_the_reeds_and_the_cylinder_suppresses_even_partials() {
 }
 
 #[test]
+fn only_the_double_reed_adds_cylinder_parity_to_its_measured_spectra() {
+    let mut w = Wind::default();
+    // Clarinet and Klezmer Clarinet: the measured clarinet spectra carry the
+    // weak even partials, so the colour must not damp them a second time.
+    for preset in [0, 7] {
+        apply(&mut w, preset);
+        for n in [50., 58., 65., 74.] {
+            for f in [400., 1000., 3000.] {
+                assert_eq!(
+                    bore::colour(&w.p, n, 2, f),
+                    bore::colour(&w.p, n, 3, f),
+                    "{preset}: note {n}, {f} Hz"
+                );
+            }
+        }
+    }
+    // Reed Hybrid: a double reed, measured on conical bores, on a nearly
+    // cylindrical bore.
+    apply(&mut w, 10);
+    assert!(bore::colour(&w.p, 50., 2, 1000.) < 0.5 * bore::colour(&w.p, 50., 3, 1000.));
+}
+
+#[test]
 fn growl_automation_preserves_host_slice_independence() {
     let run = |block| {
         let mut wind = Wind::default();
