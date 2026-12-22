@@ -717,6 +717,23 @@ time. These are isolated scheduling measurements. The null backend uses an ordin
 and the example creates its own work interval independently of the CoreAudio device workgroup.
 Compare changes between modes on each machine before comparing absolute times across CPUs.
 
+On a physical Linux x86_64 desktop (AMD Ryzen 5 5600 6-Core, kernel 7.2.14-arch1-1,
+realtime priority limit 98), all three SCHED_FIFO requests at priority 80 succeeded.
+The same workload and units yielded the following results.
+
+| Mode | Wake median | DSP median | DSP p99 | Finish p99 |
+|---|---:|---:|---:|---:|
+| Continuous | — | 79.2 | 137.6 | 137.6 |
+| Timer (ordinary thread) | 68.9 | 102.8 | 181.1 | 281.5 |
+| Realtime (SCHED_FIFO 80) | 17.0 | 101.1 | 181.9 | 296.6 |
+
+On Linux the median wake delay fell by 75%, while median DSP time changed by less than 2%.
+Wake p99 increased from 87.8 to 194.8 µs. The slowest paced block finished in 844.8 µs,
+well inside the 5,333 µs budget. No deadlines were missed. The realtime median DSP cost was
+1.90% of a core, above the 1.5% target for Twelve. Each machine produced a stable checksum
+across modes, with different checksums between platforms. These runs compare two CPU and OS
+combinations and cannot isolate the OS effect or predict hardware audio latency.
+
 ## Bundled devices (#197, #295)
 
 The sixteen shipped devices are CLAP bundles that komponist loads in-process (D11); the bridge hosts
