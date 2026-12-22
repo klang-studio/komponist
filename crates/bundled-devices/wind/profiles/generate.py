@@ -16,16 +16,26 @@ ROOT = Path(__file__).resolve().parent
 RATE = 24000
 
 
-def check_pitch(path, note, fundamental, body):
+def check_pitch(path, note, fundamental, x):
     """Reject a recording whose partials sit closer to a neighbouring semitone than to its note.
 
     The partial search below is narrower than a semitone, so a mislabelled file would
-    otherwise give a profile made of the gaps between its partials.
+    otherwise give a profile made of the gaps between its partials. One long window over
+    the sustain resolves a semitone even at the fundamental of the lowest notes, and all
+    three candidates are scored on the same partial numbers.
     """
+    segment = x[RATE//4:RATE*3//2]
+    spectrum = abs(np.fft.rfft(segment*np.hanning(len(segment)), 1 << 18))
+    resolution = RATE/(1 << 18)
+    candidates = [fundamental*2**(s/12) for s in (-1, 0, 1)]
+    count = max(1, int(5000/candidates[-1]))
+
     def strength(f):
-        bins = [round(h*f*8192/RATE) for h in range(1, 81) if h*f < 5000]
-        return np.mean([body[max(1, k-1):k+2].max() for k in bins])
-    if strength(fundamental) < max(strength(fundamental*2**(s/12)) for s in (-1, 1)):
+        # ±1.5 % covers a recording that is up to 25 cents off; neighbours are 5.9 % away.
+        return np.mean([spectrum[int(h*f*.985/resolution):int(h*f*1.015/resolution)+2].max()
+                        for h in range(1, count+1)])
+    below, own, above = map(strength, candidates)
+    if own < max(below, above):
         raise ValueError(f'{path.name} does not sound at note {note}')
 
 
@@ -38,10 +48,10 @@ def profile(path, note, smoothing):
     rms = np.sqrt(np.mean(x[:len(x)//120*120].reshape(-1, 120)**2, axis=1))
     x = x[max(0, np.argmax(rms > np.percentile(rms, 80)*.08)-2)*120:]
     fundamental = 440 * 2**((note-69)/12)
+    check_pitch(path, note, fundamental, x)
     width = max(1000, int(5*RATE/fundamental))
     frames = np.lib.stride_tricks.sliding_window_view(np.pad(x, width//2), width)[::240][:161]
     fft = abs(np.fft.rfft(frames*np.hanning(width), 8192))
-    check_pitch(path, note, fundamental, fft[25:100].mean(axis=0))
     partials = np.zeros((80, 161))
     for i in range(80):
         freq = (i+1)*fundamental
