@@ -258,9 +258,9 @@ fn params(t: Lang) -> Vec<ParamInfo> {
                 ),
                 Breath => (ParamKind::lin(0., 1.), 0.65, Unit::Percent),
                 Curve => (ParamKind::lin(0., 1.), 0.5, Unit::Percent),
-                Dynamics => (ParamKind::lin(0., 1.), 0.8, Unit::Percent),
-                Swell => (ParamKind::lin(0., 1.), 0.4, Unit::Percent),
-                Breathing => (ParamKind::lin(0., 1.), 0.3, Unit::Percent),
+                Dynamics => (ParamKind::lin(0., 1.), 1., Unit::Percent),
+                Swell => (ParamKind::lin(0., 1.), 0., Unit::Percent),
+                Breathing => (ParamKind::lin(0., 1.), 0.5, Unit::Percent),
                 Tongue => (ParamKind::lin(0., 1.), 0.55, Unit::Percent),
                 Legato => (
                     ParamKind::Enum(vec![
@@ -311,7 +311,7 @@ fn params(t: Lang) -> Vec<ParamInfo> {
                     0.0,
                     Unit::None,
                 ),
-                Noise => (ParamKind::lin(0., 1.), 0.3, Unit::Percent),
+                Noise => (ParamKind::lin(0., 1.), 1., Unit::Percent),
                 Growl => (ParamKind::lin(0., 1.), 0.0, Unit::Percent),
                 Flutter => (ParamKind::lin(0., 1.), 0.0, Unit::Percent),
                 Intonation => (ParamKind::lin(0., 1.), 0.18, Unit::Percent),
@@ -633,7 +633,6 @@ fn presets() -> &'static [Preset] {
                 ("ww_size", 60.),
                 ("ww_taper", 0.5),
                 ("vib_type", 0.),
-                ("swell", 0.45),
             ],
         ),
         Preset::new(
@@ -655,7 +654,6 @@ fn presets() -> &'static [Preset] {
                 ("ww_size", 60.),
                 ("ww_taper", 0.5),
                 ("air", 0.9),
-                ("noise", 0.52),
                 ("jet_offset", 0.36),
                 ("vib_type", 0.),
                 ("rate", 3.9),

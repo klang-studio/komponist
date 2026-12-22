@@ -1,6 +1,6 @@
 use crate::{
     Controls,
-    breath::{self, Input},
+    breath::{self, Automatic, Character, Input},
     device::Wire::*,
     exciter::{jet, lip, reed, tongue},
     phase::Phase,
@@ -64,7 +64,12 @@ pub struct Voice {
     count: usize,
     noise: f32,
     noise_delta: f32,
-    white: f32,
+    shape: [f32; 5],
+    shaped: [f32; 2],
+    breath: Automatic,
+    character: Character,
+    automatic: bool,
+    release_air: f32,
     last: f32,
 }
 impl Voice {
@@ -89,6 +94,10 @@ impl Voice {
         let n = finger.note as f32;
         pitch.start(n, n, 0., sr);
         let plan = spectrum::plan(p, bank, n);
+        let character = Character::of(p);
+        // The breath has its own seed, also without spread.
+        let breath =
+            (serial as u32).wrapping_mul(0x2545_f491) ^ u32::from(key).wrapping_mul(0x9e37_79b9);
         Self {
             key,
             address: crate::Address::default(),
@@ -127,7 +136,12 @@ impl Voice {
             count: 0,
             noise: 0.,
             noise_delta: 0.,
-            white: 0.,
+            shape: breath::noise_filter(&character, sr),
+            shaped: [0.; 2],
+            breath: Automatic::new(breath),
+            character,
+            automatic: false,
+            release_air: 0.,
             last: 0.,
         }
     }
@@ -181,6 +195,8 @@ impl Voice {
             ));
         }
         self.plan = spectrum::plan(p, bank, self.finger.note as f32);
+        self.character = Character::of(p);
+        self.shape = breath::noise_filter(&self.character, sr);
         self.transition = duration.max(1);
         self.blend = self.transition;
         self.rebase();
@@ -209,6 +225,7 @@ impl Voice {
         };
         self.pitch.start(self.pitch.current, f.note as f32, ms, sr);
         self.move_to(f, (ms * 0.001 * sr) as usize);
+        self.breath.slur(self.age as f32 / sr);
         self.key = key;
         self.target_velocity = v as f32 / 127.;
         if let Some(left) = self.release {
@@ -236,6 +253,7 @@ impl Voice {
         if self.release.is_none() {
             self.release = Some(len);
             self.release_len = len;
+            self.release_air = self.air;
             self.rebase();
             self.left = 0;
         }
@@ -292,12 +310,19 @@ impl Voice {
         self.start_velocity = self.velocity;
         self.start_air = self.air;
         let velocity = self.velocity_at(dt);
-        self.target_air = if self.release.is_none() {
-            input.read(p, self.key, || {
-                breath::automatic(p, velocity, t, self.spread)
-            })
+        self.target_air = if let Some(left) = self.release {
+            if self.automatic {
+                // The automatic breath fades out after the note-off.
+                let after = (self.release_len - left + step) as f32 / sr;
+                let fade = (1. - after / breath::RELEASE).max(0.);
+                self.release_air * fade * fade
+            } else {
+                self.air
+            }
         } else {
-            self.air
+            self.automatic = input.automatic(p, self.key);
+            let (automatic, character) = (&self.breath, &self.character);
+            input.read(p, self.key, || automatic.level(p, character, velocity, t))
         };
         let air = self.air_at(dt);
         let depth = p[Vibrato] * if p[Wheel] > 0. { input.cc[2] } else { 1. };
@@ -399,17 +424,10 @@ impl Voice {
             }
             self.delta[i] = (amp * scale - self.amplitude[i]) * ramp_scale;
         }
-        self.noise_delta = (gain
-            * p[Noise]
-            * if brass {
-                0.001 + 0.007 * (-t / 0.04).exp()
-            } else if flute {
-                0.16 * p[Air]
-            } else {
-                0.022
-            }
-            - self.noise)
-            * ramp_scale;
+        // The jet's Air control scales the flute's breath noise around its
+        // measured level.
+        let air_noise = if flute { 2. * p[Air] } else { 1. };
+        self.noise_delta = (gain * p[Noise] * air_noise - self.noise) * ramp_scale;
     }
 
     /// Sum independent time lanes so the compiler can vectorize the harmonic
@@ -511,11 +529,18 @@ impl Voice {
             }
         }
         let release_scale = (self.release_len as f32).recip();
+        let [b0, b1, b2, a1, a2] = self.shape;
         for (i, sample) in samples.iter_mut().enumerate() {
+            // Transposed direct form II shapes white noise to the measured
+            // breath spectrum.
             let white = random(&mut self.seed);
+            let noise = b0 * white + self.shaped[0];
+            self.shaped = [
+                b1 * white - a1 * noise + self.shaped[1],
+                b2 * white - a2 * noise,
+            ];
             let partials = multiply_add(real[i], sn[i], imaginary[i] * cs[i]);
-            let mut y = partials * throat[i] + (white - self.white) * self.noise;
-            self.white = white;
+            let mut y = partials * throat[i] + noise * self.noise;
             self.noise += self.noise_delta;
             if let Some(left) = &mut self.release {
                 y *= (*left as f32 * release_scale).powi(2);
