@@ -67,6 +67,7 @@ pub mod macos_menu;
 pub mod master_scope;
 pub mod meters;
 pub mod metrics;
+pub mod midi_files;
 pub mod panels;
 pub mod param_undo;
 pub mod parts;

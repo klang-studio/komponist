@@ -523,7 +523,7 @@ impl crate::App {
                 let purpose = browser.purpose;
                 match file::show(ctx, browser) {
                     Some(file::Output::Chosen(path)) => self.file_chosen(purpose, path),
-                    Some(file::Output::ChosenMany(paths)) => self.audio_import_chosen(paths),
+                    Some(file::Output::ChosenMany(paths)) => self.import_chosen(purpose, paths),
                     Some(file::Output::Cancel) => {
                         self.queue.push(Action::Ui(UiAction::CloseDialog));
                     }

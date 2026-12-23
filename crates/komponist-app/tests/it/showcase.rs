@@ -676,6 +676,41 @@ fn headless_loads_a_shipped_device_from_the_verified_fixture_inventory() {
     assert!(host.bridge_pid(device).is_none());
 }
 
+/// The Arp clip comes from a bundled MIDI file (#743): one chord per bar over the clip's length.
+#[test]
+fn the_fixture_demo_reads_the_arp_chords_from_a_midi_file() {
+    let host = PluginHost::headless_fixture();
+    if host.catalog().entries().is_empty() {
+        assert!(
+            std::env::var_os("KOMPONIST_REQUIRE_FIXTURES").is_none_or(|value| value != "1"),
+            "the fixture catalog is empty"
+        );
+        eprintln!("skipping: build the bundles with scripts/build-test-plugins.sh");
+        return;
+    }
+    let project = bundled_demo(&host, &scratch("arp-demo").join("kit")).unwrap();
+    let arp = project.tracks.iter().find(|t| t.name == "Arp").unwrap();
+    let ClipContent::Midi(midi) = &arp.clips[0].content else {
+        panic!("the Arp clip is MIDI");
+    };
+    let bars: Vec<Vec<u8>> = midi
+        .active()
+        .notes
+        .chunks(3)
+        .enumerate()
+        .map(|(bar, chord)| {
+            assert!(
+                chord
+                    .iter()
+                    .all(|n| n.start.0 == bar as i64 * BAR && n.length.0 == BAR)
+            );
+            chord.iter().map(|n| n.pitch).collect()
+        })
+        .collect();
+    let (c, a, f, g) = ([60, 64, 67], [57, 60, 64], [57, 60, 65], [55, 59, 62]);
+    assert_eq!(bars, [c, c, a, f, c, c, a, g]);
+}
+
 /// The demo built from the verified development fixtures has Pixel's countermelody (the packaged
 /// acceptance suite checks the rest against the release payload).
 #[test]

@@ -173,8 +173,10 @@ pub(crate) struct ShellState {
     pub(crate) pending_clipboard_text: Option<String>,
     /// Width of the arrangement's timeline in the last frame (for "Z: einpassen").
     pub(crate) timeline_width: f32,
-    /// Destination captured when the audio-import dialog opens.
-    pub(crate) audio_import_target: Option<(Option<komponist_model::TrackId>, Tick)>,
+    /// What the open MIDI export dialog writes.
+    pub(crate) midi_export: Option<komponist_session::midi_export::MidiScope>,
+    /// Destination captured when an audio or MIDI import dialog opens.
+    pub(crate) import_target: Option<(Option<komponist_model::TrackId>, Tick)>,
     /// The panel settings last written to the settings file.
     saved_panels: Option<PanelSettings>,
     /// Panel settings whose write failed: not tried again every frame, only once they change or
@@ -2274,7 +2276,7 @@ impl App {
 
     const DEFAULT_INSTRUMENT_ID: &str = "org.klang-studio.komponist.hexa";
 
-    fn defer_startup_track_action(&mut self, action: Action) -> bool {
+    pub(crate) fn defer_startup_track_action(&mut self, action: Action) -> bool {
         if !self
             .session
             .engine()
@@ -2309,7 +2311,7 @@ impl App {
         }
     }
 
-    fn default_instrument(&self) -> Option<PluginRef> {
+    pub(crate) fn default_instrument(&self) -> Option<PluginRef> {
         let catalog = self.session.engine().host().catalog();
         catalog
             .packaged(Self::DEFAULT_INSTRUMENT_ID)
@@ -3429,6 +3431,11 @@ impl App {
             ProjectAction::ImportAudioPaths { paths, target, at } => {
                 self.import_audio_paths(&paths, target, at)
             }
+            ProjectAction::ImportMidi => self.open_midi_import(),
+            ProjectAction::ImportMidiPaths { paths, target, at } => {
+                self.import_midi_paths(&paths, target, at)
+            }
+            ProjectAction::ExportMidi(scope) => self.open_midi_export(scope),
             ProjectAction::OpenExportDialog => self.open_export_dialog(),
             ProjectAction::StartExport(export) => self.start_export(export),
             ProjectAction::CancelExport => self.cancel_export(),

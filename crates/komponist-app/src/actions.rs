@@ -644,6 +644,20 @@ pub enum ProjectAction {
         /// Grid position, in ticks.
         at: Tick,
     },
+    /// Choose MIDI files to import.
+    ImportMidi,
+    /// Import MIDI files: the first part of each goes on the MIDI track `target`, the others on
+    /// new tracks.
+    ImportMidiPaths {
+        /// Files in import order.
+        paths: Vec<PathBuf>,
+        /// Existing MIDI track, or only new tracks.
+        target: Option<TrackId>,
+        /// Start of the clips, in ticks.
+        at: Tick,
+    },
+    /// Choose a file for the notes and controllers of the scope.
+    ExportMidi(komponist_session::midi_export::MidiScope),
     /// Ctrl S: save (file dialog the first time).
     Save,
     /// Ctrl Shift S or "⋯": save under a new path (file dialog).

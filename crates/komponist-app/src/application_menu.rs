@@ -6,6 +6,7 @@
 
 use komponist_i18n::Lang;
 use komponist_model::DeviceId;
+use komponist_session::midi_export::MidiScope;
 
 use crate::App;
 use crate::actions::{Action, EditAction, PluginAction, ProjectAction, UiAction};
@@ -42,11 +43,13 @@ pub enum Command {
     New,
     Open,
     ImportAudio,
+    ImportMidi,
     NewAudioTrack,
     Save,
     SaveAs,
     CollectAndSave,
     Export,
+    ExportMidi,
     StartScreen,
     FocusPlugin(DeviceId),
     Native(NativeCommand),
@@ -62,11 +65,13 @@ impl Command {
             Self::New => Action::Project(ProjectAction::New),
             Self::Open => Action::Project(ProjectAction::Open),
             Self::ImportAudio => Action::Project(ProjectAction::ImportAudio),
+            Self::ImportMidi => Action::Project(ProjectAction::ImportMidi),
             Self::NewAudioTrack => Action::Edit(EditAction::NewAudioTrack),
             Self::Save => Action::Project(ProjectAction::Save),
             Self::SaveAs => Action::Project(ProjectAction::SaveAs),
             Self::CollectAndSave => Action::Project(ProjectAction::CollectAndSave),
             Self::Export => Action::Project(ProjectAction::OpenExportDialog),
+            Self::ExportMidi => Action::Project(ProjectAction::ExportMidi(MidiScope::Project)),
             Self::StartScreen => Action::Project(ProjectAction::ShowStartScreen),
             Self::FocusPlugin(device) => Action::Plugin(PluginAction::FocusWindow(device)),
             Self::Native(_) => return None,
@@ -130,11 +135,13 @@ impl Snapshot {
             (Command::New, lang.transport_menu_new()),
             (Command::Open, lang.transport_menu_open()),
             (Command::ImportAudio, lang.menu_import_audio()),
+            (Command::ImportMidi, lang.menu_import_midi()),
             (Command::NewAudioTrack, lang.menu_new_audio_track()),
             (Command::Save, lang.transport_menu_save()),
             (Command::SaveAs, lang.transport_menu_save_as()),
             (Command::CollectAndSave, lang.transport_menu_collect()),
             (Command::Export, lang.transport_menu_export()),
+            (Command::ExportMidi, lang.menu_export_midi()),
             (Command::StartScreen, lang.transport_menu_start()),
         ]
         .into_iter()

@@ -106,11 +106,13 @@ fn backend_installation_owns_navigation_independently_of_shortcut_platform() {
                             Command::New,
                             Command::Open,
                             Command::ImportAudio,
+                            Command::ImportMidi,
                             Command::NewAudioTrack,
                             Command::Save,
                             Command::SaveAs,
                             Command::CollectAndSave,
                             Command::Export,
+                            Command::ExportMidi,
                             Command::StartScreen
                         ]
                     );

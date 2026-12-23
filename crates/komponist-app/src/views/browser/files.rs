@@ -9,7 +9,8 @@ use std::time::{Duration, Instant};
 use komponist_i18n::Lang;
 use komponist_model::{AudioFile, ClipContent, Project};
 
-use super::model::{Row, RowKind};
+use super::model::{MIDI_TAG, Row, RowKind};
+use crate::midi_files::is_midi_file;
 
 #[derive(Debug, PartialEq)]
 struct Entry {
@@ -106,7 +107,7 @@ impl Files {
     }
 
     fn build_rows(&self, directory: &std::path::Path, t: Lang, query: &str) -> Vec<Row> {
-        let mut rows = vec![Row::new(RowKind::Section, t.browser_audio_files(), "", 0)];
+        let mut rows = vec![Row::new(RowKind::Section, t.browser_media_files(), "", 0)];
         rows.push(Row::new(
             RowKind::Plain,
             crate::dialogs::format::tilde(directory),
@@ -132,6 +133,13 @@ impl Files {
                     RowKind::Directory(entry.path.clone()),
                     &entry.name,
                     "",
+                    0,
+                ));
+            } else if is_midi_file(&entry.path) {
+                rows.push(Row::new(
+                    RowKind::MidiFile(entry.path.clone()),
+                    &entry.name,
+                    MIDI_TAG,
                     0,
                 ));
             } else {
@@ -163,7 +171,7 @@ impl Files {
                 if self.pending.is_some() {
                     t.browser_files_loading()
                 } else {
-                    t.browser_no_audio_files()
+                    t.browser_no_media_files()
                 },
                 "",
                 0,
@@ -247,10 +255,11 @@ fn read_directory(dir: &std::path::Path) -> Result<Vec<Entry>, String> {
         }
         let path = entry.path();
         let directory = path.is_dir();
-        if !directory && !crate::dialogs::file::is_audio_file(&path) {
+        let midi = is_midi_file(&path);
+        if !directory && !midi && !crate::dialogs::file::is_audio_file(&path) {
             continue;
         }
-        let file = if directory {
+        let file = if directory || midi {
             None
         } else {
             crate::audio_import::linked_file(&path, None).ok()
@@ -365,7 +374,7 @@ mod tests {
         assert_eq!(filtered.last().unwrap().name, "Sample 01999.wav");
         let english = get(Lang::En, "SAMPLE 01999");
         assert!(!Arc::ptr_eq(&filtered, &english));
-        assert_eq!(english[0].name, Lang::En.browser_audio_files());
+        assert_eq!(english[0].name, Lang::En.browser_media_files());
 
         let (sender, receiver) = mpsc::channel();
         sender.send(Ok(Vec::new())).unwrap();
@@ -373,7 +382,7 @@ mod tests {
         let refreshed = cache.rows(&ctx, directory, Lang::En, "SAMPLE 01999");
         assert_eq!(
             refreshed.last().unwrap().name,
-            Lang::En.browser_no_audio_files()
+            Lang::En.browser_no_media_files()
         );
     }
 }

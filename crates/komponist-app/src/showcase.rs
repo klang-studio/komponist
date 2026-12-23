@@ -16,7 +16,7 @@
 //! | Lead | see `VOLUMES_DB` | hexa („Saw Lead“ with a mod-wheel wobble: LFO 2 on the cutoff; its Mod 1 envelope opens the filter; a little grit from its own distortion, its FX level 6 dB down), EQ („Low Cut 80 Hz“), Delay („Dotted Eighths“); post-fader send to Reverb |
 //! | Pad | see `VOLUMES_DB` | volt („Wide Pad“), EQ („Low Cut 80 Hz“); post-fader send to Reverb |
 //! | Keys | −8 dB | hexa („E-Piano“ with velocity on two operator levels and a mod-wheel vibrato: LFO 2 on the tuning, route 4 of its matrix, #462; its FM routing grid shows the preset's algorithm 5 with feedback on operator 6, #460), Delay („Soft Tape“) |
-//! | Arp | −10 dB | Tonleiter („A Minor Pentatonic“), Arpeggiator („Sixteenths Up/Down“), hexa („Dual Filter Pluck“: two filter operators), Delay („Eighth Ping-Pong“) |
+//! | Arp | −10 dB | chords from a MIDI file (`arp-chords.mid`, #743), Tonleiter („A Minor Pentatonic“), Arpeggiator („Sixteenths Up/Down“), hexa („Dual Filter Pluck“: two filter operators), Delay („Eighth Ping-Pong“) |
 //! | Glass Pluck | −24 dB | Sampler, tempo-synced melody, the cutoff on a Smooth Random LFO |
 //! | Glass Slices | −24 dB | Sampler, MIDI-triggered slices of the same recording, the same LFO |
 //! | Vowel Pad | −10 dB | surf („Vowel Pad“): a voice over the Pad from bar 9, LFOs on both table positions, automation of Position A (through the whole table) and Position B |
@@ -49,6 +49,7 @@ use std::sync::Arc;
 
 use komponist_model::edits::{self, NewBus, SendProp, StepProp, StepRowSpec};
 use komponist_model::fixtures::demo_song;
+use komponist_model::midi_file::MidiFile;
 use komponist_model::params::ParamId;
 use komponist_model::plugin_assets::AssetLink;
 use komponist_model::{
@@ -183,20 +184,8 @@ pub const REVERB_BUS_NAME: &str = "Reverb";
 /// Levels in dB of the post-fader sends of Lead and Pad to the Hall bus.
 const HALL_SENDS_DB: [f32; 2] = [-12.0, -8.0];
 
-/// The chords of the Arp clip, one per bar: C, C, Am, F, C, C, Am, G (MIDI pitches).
-const CHORDS: [[u8; 3]; 8] = [
-    [60, 64, 67],
-    [60, 64, 67],
-    [57, 60, 64],
-    [57, 60, 65],
-    [60, 64, 67],
-    [60, 64, 67],
-    [57, 60, 64],
-    [55, 59, 62],
-];
-
-/// Velocity of the Arp chords.
-const CHORD_VELOCITY: u8 = 84;
+/// The chords of the Arp clip as a Standard MIDI File, one per bar: C, C, Am, F, C, C, Am, G.
+const ARP_CHORDS: &[u8] = include_bytes!("showcase/arp-chords.mid");
 
 // Night Drive was mixed with these synth output levels before the EQ,
 // sidechain compressor and sends. Keep their inputs and the mixer intact.
@@ -334,18 +323,18 @@ fn build(
     Arc::make_mut(&mut project.master).devices = master;
 
     // The Arp track plays held chords: the Arpeggiator turns them into the pattern.
-    let mut notes = Vec::new();
-    for (bar, chord) in CHORDS.iter().enumerate() {
-        for &pitch in chord {
-            notes.push(Note {
-                id: NoteId(d.take().0),
-                start: Tick::from_steps(bar as i64 * 16),
-                length: Tick::from_steps(16),
-                pitch,
-                velocity: CHORD_VELOCITY,
-            });
-        }
-    }
+    let chords = MidiFile::parse(ARP_CHORDS).map_err(|e| e.to_string())?;
+    let notes = chords.parts[0]
+        .notes
+        .iter()
+        .map(|note| Note {
+            id: NoteId(d.take().0),
+            start: note.start,
+            length: note.length,
+            pitch: note.pitch,
+            velocity: note.velocity,
+        })
+        .collect();
     let arp = Arc::make_mut(&mut project.tracks[5]);
     let clip = Arc::make_mut(&mut arp.clips[0]);
     clip.content = ClipContent::Midi(MidiClip {
