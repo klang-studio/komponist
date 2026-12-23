@@ -222,8 +222,17 @@ impl Arrangement {
         } else {
             Tick(g.tick_at(pos.x).round().max(0.0) as i64)
         };
+        let content = match &dragged.content {
+            Some(content) => Some(content),
+            None => self.hover_file.get(&paths[0], ui.ctx()),
+        };
+        // A MIDI file may bring its meter along: the clip lands on the bars it then has.
+        let meter = match content {
+            Some(Content::Midi(file)) => crate::midi_files::meter_after(project, file),
+            _ => project.meter,
+        };
         let at = if ctx.ui.arrangement.snap {
-            snap_tick(raw, ctx.ui.arrangement.grid.ticks(project.meter), false)
+            snap_tick(raw, ctx.ui.arrangement.grid.ticks(meter), false)
         } else {
             raw
         };
@@ -231,10 +240,6 @@ impl Arrangement {
             Tick::ZERO
         } else {
             at
-        };
-        let content = match &dragged.content {
-            Some(content) => Some(content),
-            None => self.hover_file.get(&paths[0], ui.ctx()),
         };
         let length = content
             .map(|content| content.length(project))

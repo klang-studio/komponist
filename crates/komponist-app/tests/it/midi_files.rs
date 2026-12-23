@@ -7,6 +7,7 @@ use egui::accesskit::Role;
 use egui::{Modifiers, vec2};
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
 use egui_kittest::{Harness, SnapshotOptions, SnapshotResults};
+use komponist_app::actions::{SelectMode, SelectionChange};
 use komponist_app::dialogs::file::{Entry, FileBrowser, Output, Purpose};
 use komponist_app::ui_state::{BrowserSegment, StatusKind};
 use komponist_app::{Action, App, EditAction, ProjectAction, UiAction};
@@ -14,7 +15,7 @@ use komponist_i18n::Lang;
 use komponist_model::edits::{self, NewAudioTrack, NewClip, NewClipContent, NewNote, NewTrack};
 use komponist_model::midi_file::{self, MidiFile, Performance};
 use komponist_model::{
-    Clip, ClipContent, ControllerKind, Meter, Project, Take, Tempo, Tick, TrackId,
+    Clip, ClipContent, ControllerKind, MAX_DOC_TICK, Meter, Project, Take, Tempo, Tick, TrackId,
 };
 use komponist_session::midi_export::MidiScope;
 
@@ -152,7 +153,7 @@ fn a_track_takes_the_first_part_and_the_project_keeps_its_tempo() {
     };
     let (p, _) = edits::add_clip(&p, last, clip).unwrap();
     let mut app = App::headless(p);
-    import(&mut app, vec![song, next], Some(first), BAR + 17);
+    import(&mut app, vec![song, next], Some(first), BAR);
 
     let p = app.project();
     assert_eq!(p.tempo, Tempo::new(120.0));
@@ -160,7 +161,7 @@ fn a_track_takes_the_first_part_and_the_project_keeps_its_tempo() {
     assert_eq!(p.tracks.len(), 3);
     assert_eq!(p.tracks[1].name, "Lead", "further parts go right below");
     let starts: Vec<_> = p.tracks[0].clips.iter().map(|c| c.start).collect();
-    assert_eq!(starts[0], Tick(BAR), "on the grid");
+    assert_eq!(starts[0], Tick(BAR));
     assert!(starts[1] >= p.tracks[0].clips[0].end(), "files in sequence");
     assert!(
         status(&app)
@@ -196,6 +197,57 @@ fn refusals_change_nothing() {
         assert_eq!(kind, StatusKind::Problem);
         assert!(text.contains(why), "{text}");
     }
+}
+
+#[test]
+fn an_import_beyond_the_longest_project_changes_nothing() {
+    let dir = crate::export::scratch("midi-import-end");
+    let path = file(&dir, "end.mid", &[part("Bass", 40, 1)]);
+    let original = project();
+    let mut app = App::headless(original.clone());
+    import(&mut app, vec![path], None, MAX_DOC_TICK.0 - BAR / 2);
+    assert_eq!(**app.project(), original);
+    assert!(status(&app).1.contains(Lang::De.midi_error_too_long()));
+}
+
+#[test]
+fn files_of_one_import_share_the_limits() {
+    let dir = crate::export::scratch("midi-import-budget");
+    let parts: Vec<_> = (0..200).map(|_| part("Part", 40, 1)).collect();
+    let path = file(&dir, "many.mid", &parts);
+    let original = project();
+    let mut app = App::headless(original.clone());
+    import(&mut app, vec![path.clone(), path], None, 0);
+    assert_eq!(**app.project(), original);
+    assert!(status(&app).1.contains(Lang::De.midi_error_too_large()));
+}
+
+#[test]
+fn dropped_tempo_changes_are_named_in_a_project_with_clips_too() {
+    let dir = crate::export::scratch("midi-import-changes");
+    // One note; the tempo is the project's 120 BPM, then 60 BPM.
+    let body: &[u8] = &[
+        0, 0xff, 0x51, 3, 0x07, 0xa1, 0x20, 0, 0x90, 60, 80, 96, 0x80, 60, 0, //
+        0, 0xff, 0x51, 3, 0x0f, 0x42, 0x40, 0, 0xff, 0x2f, 0,
+    ];
+    let mut bytes = b"MThd\0\0\0\x06\0\0\0\x01\0\x60MTrk".to_vec();
+    bytes.extend((body.len() as u32).to_be_bytes());
+    bytes.extend(body);
+    let path = dir.join("changes.mid");
+    std::fs::write(&path, bytes).unwrap();
+    let mut app = App::headless(project());
+    let t = Lang::De;
+    import(&mut app, vec![path.clone()], None, 0);
+    let imported = t.status_midi_imported(1);
+    let first = [
+        imported.as_str(),
+        t.status_midi_file_tempo(),
+        t.status_midi_changes_dropped(),
+    ];
+    assert_eq!(status(&app).1, first.join(" · "));
+    import(&mut app, vec![path], None, 0);
+    let second = [imported.as_str(), t.status_midi_changes_dropped()];
+    assert_eq!(status(&app).1, second.join(" · "));
 }
 
 #[test]
@@ -270,6 +322,14 @@ fn save_as(h: &mut Harness<'static, App>, suggested: &str, path: &Path, lang: La
     );
 }
 
+fn select_all_tracks(h: &mut Harness<'static, App>) {
+    let tracks = h.state().project().tracks.iter().map(|t| t.id).collect();
+    let mode = SelectMode::Replace;
+    let selection = SelectionChange::Tracks { tracks, mode };
+    h.state_mut()
+        .dispatch(Action::Ui(UiAction::Select(selection)));
+}
+
 fn part_names(path: &Path) -> Vec<String> {
     let file = MidiFile::parse(&std::fs::read(path).unwrap()).unwrap();
     file.parts.into_iter().filter_map(|p| p.name).collect()
@@ -293,7 +353,24 @@ fn clip_track_and_project_export_through_the_file_dialog() {
         save_as(&mut h, "Lead.mid", &out, lang);
         assert_eq!(part_names(&out), ["Lead"]);
 
-        // Both tracks are selected after the import, so the menu of one exports both.
+        // An empty track in the selection does not block the export of the others.
+        h.state_mut()
+            .dispatch(Action::Edit(EditAction::NewMidiTrack));
+        let empty = h.state().project().tracks.last().unwrap().name.clone();
+        select_all_tracks(&mut h);
+        h.run_steps(3);
+        let row = node(&h, Role::Row, &empty).left_center() + vec2(24.0, 0.0);
+        right_click(&mut h, row);
+        h.get_by_role_and_label(Role::MenuItem, lang.menu_export_midi())
+            .click();
+        let out = dir.join("selection.mid");
+        save_as(&mut h, "Song-Demo.mid", &out, lang);
+        assert_eq!(part_names(&out), ["Bass", "Lead"]);
+        h.state_mut().dispatch(Action::Edit(EditAction::Undo));
+        select_all_tracks(&mut h);
+        h.run_steps(3);
+
+        // Both tracks are selected, so the menu of one exports both.
         let row = node(&h, Role::Row, "Bass").left_center() + vec2(24.0, 0.0);
         right_click(&mut h, row);
         h.get_by_role_and_label(Role::MenuItem, lang.menu_export_midi())
@@ -386,6 +463,10 @@ fn browser_files_drop_on_the_arrangement_and_on_midi_tracks() {
         h.snapshot(name(lang, "midi-import-drop"));
         release(&mut h, empty, Modifiers::NONE);
         assert_eq!(h.state().project().tracks.len(), 1);
+        // On a bar of the 3/4 the project takes from the file, where the preview was.
+        let start = h.state().project().tracks[0].clips[0].start;
+        let bar = Meter { num: 3, den: 4 }.ticks_per_bar();
+        assert_eq!((start.0 % bar, start > Tick::ZERO), (0, true));
         assert_eq!(h.state().project().tracks[0].name, "Bass");
 
         // On the lane of a MIDI track: a clip there.

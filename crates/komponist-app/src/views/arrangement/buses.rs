@@ -10,7 +10,7 @@
 use egui::{Rect, Response, Role, Sense, Ui, WidgetInfo, pos2, vec2};
 use komponist_model::automation::{AutomationMode, AutomationOwner};
 use komponist_model::edits::TrackProp;
-use komponist_model::{Hue, MonitorMode, Project, Track, TrackId, TrackOutput, routing};
+use komponist_model::{Hue, MonitorMode, Project, Track, TrackId, TrackKind, TrackOutput, routing};
 use komponist_session::midi_export::MidiScope;
 use komponist_tokens::egui_support::color32;
 use komponist_tokens::{color, radius, space, typography};
@@ -421,16 +421,19 @@ impl Arrangement {
             entries.push(Entry::submenu(t.routing_send_to(), &send_entries));
             entries.push(Entry::submenu(t.routing_output_to(), &output_entries));
             if !track.is_audio() {
-                for entry in [
-                    Entry::action(t.arrangement_flatten_track(), Pick::Flatten),
-                    Entry::action(t.menu_export_midi(), Pick::ExportMidi),
-                ] {
-                    entries.push(if track.clips.is_empty() {
-                        entry.disabled()
-                    } else {
-                        entry
-                    });
-                }
+                let flatten = Entry::action(t.arrangement_flatten_track(), Pick::Flatten);
+                entries.push(if track.clips.is_empty() {
+                    flatten.disabled()
+                } else {
+                    flatten
+                });
+                // Exports the whole selection, so any track of it with clips will do.
+                let export = Entry::action(t.menu_export_midi(), Pick::ExportMidi);
+                let exports = tracks
+                    .iter()
+                    .filter_map(|id| project.track(*id))
+                    .any(|t| t.kind == TrackKind::Midi && !t.clips.is_empty());
+                entries.push(if exports { export } else { export.disabled() });
             }
             entries.push(Entry::separator());
             let delete = Entry::action(t.arrangement_delete(), Pick::Delete);

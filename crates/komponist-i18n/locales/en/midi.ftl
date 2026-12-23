@@ -12,7 +12,7 @@ file-no-midi = No MIDI files in this folder
 # Name of an imported track when a track of the file holds several channels; `$name` is its name in the file, `$channel` 1 to 16.
 midi-import-channel = { $name } · Channel { $channel }
 
-# Status after an import; one of the three notes below may follow after " · ".
+# Status after an import; the notes below may follow after " · ".
 status-midi-imported =
     { $count ->
         [one] 1 MIDI clip imported
@@ -22,11 +22,11 @@ status-midi-imported =
 # Note after an import: the project had no clips and took tempo and meter of the file.
 status-midi-file-tempo = Tempo and time signature from the file
 
-# Note after an import: as before, but the file changes tempo or meter later on.
-status-midi-first-tempo = Tempo and time signature from the start of the file, later changes are missing
+# Note after an import, after one of the others or alone: the file changes tempo or meter later on.
+status-midi-changes-dropped = Later tempo and time signature changes are missing
 
-# Note after an import: the file has another tempo than the project.
-status-midi-project-tempo = Project tempo unchanged
+# Note after an import: the file has another tempo or meter than the project.
+status-midi-project-tempo = Project tempo and time signature unchanged
 
 # Status: the import failed; `$file` is the path, `$why` the cause.
 status-midi-import-failed = Could not import MIDI file · { $file } · { $why }

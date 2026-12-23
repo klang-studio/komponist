@@ -295,7 +295,7 @@ type 1 files. The input is untrusted: size and part count are limited, and the p
 
 - **Import:** every channel of a file track becomes a MIDI clip, on a new track or on the target track (further parts
   go on new tracks below it). Notes, CC (paired CC 0–31/32–63 as 14-bit lanes), pitch bend and channel pressure are
-  kept. A project without clips takes the first tempo and meter of the file, any other project keeps its own. The
+  kept. The controllers of a file track without notes go to every note track of its channel. A project without clips takes the first tempo and meter of the file, any other project keeps its own. The
   project has one tempo and one meter, so later changes in the file are dropped and the status message says so.
 - **Export:** [`komponist-session::midi_export`](../crates/komponist-session/src/midi_export.rs) writes one clip, the
   selected tracks or the project from the engine's note and controller schedules, so clip loops, transposition, step
