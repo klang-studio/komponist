@@ -9,11 +9,8 @@ use std::sync::Arc;
 use komponist_engine::compile::compile_notes;
 use komponist_engine::controller_schedule::ControllerSchedule;
 use komponist_model::edits::NewNote;
-use komponist_model::midi_file::{self, Performance};
+use komponist_model::midi_file::{self, MAX_EVENTS, Performance};
 use komponist_model::{Clip, ClipContent, ClipId, Project, Tick, TrackId, TrackKind};
-
-/// Most notes of one track. Beyond it a short loop fills a huge clip.
-const MAX_NOTES: usize = 1 << 22;
 
 /// What to export.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -31,7 +28,7 @@ pub enum MidiScope {
 pub enum MidiExportError {
     /// The scope holds no MIDI or step clips.
     Empty,
-    /// More notes than a file is written for.
+    /// More than [`MAX_EVENTS`] notes and controller changes: a short loop fills a huge clip.
     TooLarge,
 }
 
@@ -52,13 +49,15 @@ impl MidiScope {
 
 /// The bytes of a `.mid` file with what `scope` plays.
 pub fn midi_bytes(project: &Project, scope: &MidiScope) -> Result<Vec<u8>, MidiExportError> {
+    // Notes and controller changes left for the whole file.
+    let mut room = MAX_EVENTS;
     let performances = match scope {
         MidiScope::Clip(id) => {
             let (_, clip) = project.find_clip(*id).ok_or(MidiExportError::Empty)?;
             let mut clip = Clip::clone(clip);
             clip.start = Tick::ZERO;
             clip.mute = false;
-            performance(clip.name.clone(), &[Arc::new(clip)])?
+            performance(clip.name.clone(), &[Arc::new(clip)], &mut room)?
                 .into_iter()
                 .collect()
         }
@@ -70,7 +69,7 @@ pub fn midi_bytes(project: &Project, scope: &MidiScope) -> Result<Vec<u8>, MidiE
                     _ => true,
                 };
                 if wanted && track.kind == TrackKind::Midi {
-                    performances.extend(performance(track.name.clone(), &track.clips)?);
+                    performances.extend(performance(track.name.clone(), &track.clips, &mut room)?);
                 }
             }
             performances
@@ -85,7 +84,11 @@ pub fn midi_bytes(project: &Project, scope: &MidiScope) -> Result<Vec<u8>, MidiE
 }
 
 /// What `clips` of one track play, or `None` without an unmuted MIDI or step clip.
-fn performance(name: String, clips: &[Arc<Clip>]) -> Result<Option<Performance>, MidiExportError> {
+fn performance(
+    name: String,
+    clips: &[Arc<Clip>],
+    room: &mut usize,
+) -> Result<Option<Performance>, MidiExportError> {
     let clips: Vec<_> = clips
         .iter()
         .filter(|clip| !clip.mute && !matches!(clip.content, ClipContent::Audio(_)))
@@ -95,9 +98,9 @@ fn performance(name: String, clips: &[Arc<Clip>]) -> Result<Option<Performance>,
         return Ok(None);
     };
     let schedule = compile_notes(&clips);
-    if schedule.len() > MAX_NOTES {
-        return Err(MidiExportError::TooLarge);
-    }
+    *room = room
+        .checked_sub(schedule.len())
+        .ok_or(MidiExportError::TooLarge)?;
     let notes = schedule
         .iter()
         .map(|note| NewNote {
@@ -108,9 +111,18 @@ fn performance(name: String, clips: &[Arc<Clip>]) -> Result<Option<Performance>,
         })
         .collect();
     let mut controllers = Vec::new();
-    ControllerSchedule::compile(&clips).for_each_change(|at, kind, high_resolution, value| {
-        controllers.push((at, kind, high_resolution, value));
-    });
+    let complete =
+        ControllerSchedule::compile(&clips).for_each_change(|at, kind, high_resolution, value| {
+            let fits = controllers.len() < *room;
+            if fits {
+                controllers.push((at, kind, high_resolution, value));
+            }
+            fits
+        });
+    if !complete {
+        return Err(MidiExportError::TooLarge);
+    }
+    *room -= controllers.len();
     Ok(Some(Performance {
         name,
         notes,
@@ -293,6 +305,26 @@ mod tests {
             Err(MidiExportError::Empty)
         );
         assert_eq!(exported(&p, MidiScope::Clip(id)).parts.len(), 1);
+    }
+
+    #[test]
+    fn a_tiny_controller_loop_in_a_huge_clip_is_too_large() {
+        let (p, track) = new_track(&Project::new("Song"), "Lead");
+        let (p, id) = clip(&p, track, 0, midi(&[]));
+        let lane = ControllerLane {
+            kind: ControllerKind::Cc(1),
+            high_resolution: false,
+            linear: false,
+            initial: None,
+            points: vec![(Tick(0), 64 << 7)],
+        };
+        let p = edits::set_take_controllers(&p, id, vec![lane]).unwrap();
+        let end = komponist_model::MAX_DOC_TICK;
+        let p = edits::set_clip_loop(&p, id, Some(Tick(1)), end).unwrap();
+        assert_eq!(
+            midi_bytes(&p, &MidiScope::Clip(id)),
+            Err(MidiExportError::TooLarge)
+        );
     }
 
     #[test]
