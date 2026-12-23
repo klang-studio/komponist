@@ -36,7 +36,8 @@ struct ChasedValue<'a> {
 }
 
 impl ControllerSchedule {
-    pub(crate) fn compile(clips: &[Arc<Clip>]) -> Self {
+    /// Compiles the controller lanes of the unmuted MIDI clips among `clips`.
+    pub fn compile(clips: &[Arc<Clip>]) -> Self {
         let mut clips: Vec<_> = clips
             .iter()
             .filter(|clip| !clip.mute && clip.length > Tick::ZERO)
@@ -74,6 +75,32 @@ impl ControllerSchedule {
             .collect();
         clips.sort_by_key(|clip| clip.start);
         Self::new(clips)
+    }
+
+    /// Visits every change of a playback from the start as `(tick, kind, high_resolution, value)`,
+    /// for MIDI file export. The changes of one tick come in playback order; ticks are not sorted
+    /// across clips. A slice also states the value it inherits.
+    pub fn for_each_change(&self, mut emit: impl FnMut(Tick, ControllerKind, bool, u16)) {
+        for clip in self.clips.iter().filter(|clip| clip.reset_pitch_at_end) {
+            emit(clip.end, ControllerKind::PitchBend, false, BEND_CENTRE);
+        }
+        for clip in &self.clips {
+            for lane in &clip.lanes {
+                let mut emit = |tick, value| {
+                    emit(tick, lane.kind, lane.high_resolution, value);
+                    true
+                };
+                if let Some((_, value)) = lane.initial
+                    && lane
+                        .points
+                        .first()
+                        .is_none_or(|(tick, _)| *tick > Tick::ZERO)
+                {
+                    emit(clip.start, value);
+                }
+                clip.sequence_lane(lane, clip.start, clip.end, &mut emit);
+            }
+        }
     }
 
     pub(crate) fn trimmed(&self, end: Tick) -> Option<Self> {

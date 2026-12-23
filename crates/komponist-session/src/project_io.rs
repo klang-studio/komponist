@@ -78,7 +78,7 @@ pub fn save_project_reporting(
 /// to and may warn.
 pub fn write_atomic(
     path: &Path,
-    text: &str,
+    content: impl AsRef<[u8]>,
     create_dir: bool,
 ) -> std::io::Result<Option<std::io::Error>> {
     let parent = path
@@ -102,7 +102,7 @@ pub fn write_atomic(
         .create_new(true)
         .write(true)
         .open(&staged_file)?;
-    file.write_all(text.as_bytes())?;
+    file.write_all(content.as_ref())?;
     // The data must be on disk before the rename publishes it: on XFS and btrfs a power loss
     // after a rename without this can leave a zero-length file in place of the good one.
     file.sync_all()?;

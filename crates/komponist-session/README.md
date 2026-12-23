@@ -20,6 +20,8 @@ thread. The crate can run without a window or an egui dependency.
 - [src/events.rs](src/events.rs) — Routes engine, recording and device events in order.
   Old-engine events reach capture before rebuild and device events. Device changes that affect
   compilation invalidate the program before the caller publishes its draft.
+- [src/midi_export.rs](src/midi_export.rs) — Writes a clip, tracks or the project as a Standard
+  MIDI File, from the engine's note and controller schedules.
 - [src/export.rs](src/export.rs) — Owns the offline render from engine handoff to engine return.
   [Device preparation](src/export/preparation.rs) selects the render devices, waits for offline
   acknowledgements and restores realtime mode. The caller drains session events before polling
