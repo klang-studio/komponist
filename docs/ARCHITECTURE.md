@@ -287,6 +287,20 @@ panics. At the next start the copies whose lock is free are offered before anyth
 recovered copy opens dirty under its original path. The project file itself is only ever written
 by a save.
 
+### 5.6 Standard MIDI Files
+
+[`komponist-model::midi_file`](../crates/komponist-model/src/midi_file.rs) reads type 0 and type 1 files and writes
+type 1 files. The input is untrusted: size and part count are limited, and the parser has a fuzz target.
+**midly** decodes the track events; the chunk structure is read in the crate.
+
+- **Import:** every channel of a file track becomes a MIDI clip, on a new track or on the target track (further parts
+  go on new tracks below it). Notes, CC (paired CC 0–31/32–63 as 14-bit lanes), pitch bend and channel pressure are
+  kept. A project without clips takes the first tempo and meter of the file, any other project keeps its own. The
+  project has one tempo and one meter, so later changes in the file are dropped and the status message says so.
+- **Export:** [`komponist-session::midi_export`](../crates/komponist-session/src/midi_export.rs) writes one clip, the
+  selected tracks or the project from the engine's note and controller schedules, so clip loops, transposition, step
+  patterns and ramps are in the file as they play. MIDI effects, automation and the mixer are not part of it.
+
 ## 6. Engine (`komponist-engine`)
 
 ### 6.1 Realtime rules
