@@ -131,6 +131,69 @@ fn a_controller_track_joins_the_notes_of_its_channel() {
 }
 
 #[test]
+fn a_controller_track_reaches_every_note_track_of_its_channel() {
+    let first = [0, 0x90, 60, 80, 0, 0xb0, 1, 9, 96, 0x80, 60, 0];
+    let second = [0, 0x90, 64, 80, 96, 0x80, 64, 0];
+    let bend = [0, 0xe0, 0, 96];
+    let midi = MidiFile::parse(&file(1, 96, &[&first, &second, &bend])).unwrap();
+    let kinds = |part: usize| -> Vec<_> {
+        let lanes = midi.parts[part].controllers.iter();
+        lanes.map(|lane| lane.kind).collect()
+    };
+    assert_eq!(kinds(0), [ControllerKind::Cc(1), ControllerKind::PitchBend]);
+    // Not the mod wheel: programs write independent tracks on one channel.
+    assert_eq!(kinds(1), [ControllerKind::PitchBend]);
+}
+
+#[test]
+fn a_joined_controller_at_the_last_tick_keeps_the_end_in_range() {
+    let notes = [0, 0x90, 60, 80, 96, 0x80, 60, 0];
+    let late = [0xa0, 0x80, 0x80, 0, 0xb0, 1, 64];
+    let bytes = file(1, 960, &[&notes, &late]);
+    assert_eq!(MidiFile::parse(&bytes).unwrap().parts[0].end, MAX_DOC_TICK);
+    check_bytes(&bytes);
+}
+
+#[test]
+fn copied_controllers_count_for_every_part() {
+    let notes: &[u8] = &[0, 0x90, 60, 80, 96, 0x80, 60, 0];
+    // Running status: three bytes a change, 100,000 of them for 100 note tracks.
+    let mut controllers = vec![0, 0xb0, 1, 64];
+    controllers.extend([0, 1, 64].repeat(100_000));
+    let mut tracks = vec![notes; 100];
+    tracks.push(&controllers);
+    assert_eq!(
+        MidiFile::parse(&file(1, 96, &tracks)),
+        Err(MidiFileError::TooLarge)
+    );
+}
+
+#[test]
+fn more_than_fifteen_performances_stay_apart() {
+    let note = NewNote {
+        start: Tick(0),
+        length: Tick(960),
+        pitch: 60,
+        velocity: 90,
+    };
+    let mut performances = vec![
+        Performance {
+            notes: vec![note],
+            ..Default::default()
+        };
+        15
+    ];
+    performances.push(Performance {
+        controllers: vec![(Tick(0), ControllerKind::Cc(1), false, 64 << 7)],
+        ..Default::default()
+    });
+    let bytes = write("Song", Tempo::new(120.0), Meter::FOUR_FOUR, &performances).unwrap();
+    let midi = MidiFile::parse(&bytes).unwrap();
+    assert_eq!(midi.parts.len(), 16);
+    assert!(midi.parts[0].controllers.is_empty());
+}
+
+#[test]
 fn overlapping_hung_and_zero_length_notes_stay_valid() {
     let body = [
         0, 0x90, 60, 80, 48, 0x90, 60, 81, 48, 0x80, 60, 0, // the first one ends

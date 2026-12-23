@@ -24,6 +24,9 @@ use crate::{ControllerKind, ControllerLane};
 pub const MAX_FILE_BYTES: usize = 16 << 20;
 /// Most parts a file may have: each one becomes a clip, most of them a track.
 pub const MAX_PARTS: usize = 256;
+/// Most notes and controller changes of a file, for import (controllers that go to several parts
+/// count for each) and export.
+pub const MAX_EVENTS: usize = 1 << 22;
 /// Longest part name, in characters.
 const MAX_NAME_CHARS: usize = 100;
 /// The first channel mode message (All Sound Off); a controller lane never holds one.
@@ -42,7 +45,7 @@ pub enum MidiFileError {
     Timecode,
     /// No notes and no controllers.
     Empty,
-    /// More than [`MAX_FILE_BYTES`] or [`MAX_PARTS`].
+    /// More than [`MAX_FILE_BYTES`], [`MAX_PARTS`] or [`MAX_EVENTS`].
     TooLarge,
     /// An event lies beyond [`MAX_DOC_TICK`].
     TooLong,
@@ -152,6 +155,17 @@ impl Messages {
 }
 
 impl MidiFile {
+    /// Notes and controller changes of all parts.
+    pub fn events(&self) -> usize {
+        let parts = self.parts.iter();
+        parts
+            .map(|part| {
+                let lanes = part.controllers.iter();
+                part.notes.len() + lanes.map(|lane| lane.points.len()).sum::<usize>()
+            })
+            .sum()
+    }
+
     /// Reads a type 0 or type 1 file. Each channel of a file track becomes a part, because a clip
     /// has no channels. Controllers of a channel whose notes are on another file track join those
     /// notes.
@@ -172,9 +186,11 @@ impl MidiFile {
         let mut tempos: Vec<(u64, u32)> = Vec::new();
         let mut meters: Vec<(u64, (u8, u8))> = Vec::new();
         let mut names = Vec::with_capacity(tracks.len());
+        let mut ports = Vec::with_capacity(tracks.len());
         let mut parts: BTreeMap<(usize, u8), Messages> = BTreeMap::new();
         for (index, events) in tracks.into_iter().enumerate() {
             let mut name = None;
+            let mut port = 0;
             let mut now = 0u64;
             // midly ends a track at a malformed event.
             for event in EventIter::new(events).map_while(Result::ok) {
@@ -187,6 +203,7 @@ impl MidiFile {
                     TrackEventKind::Meta(MetaMessage::TrackName(text)) if name.is_none() => {
                         name = decode_name(text);
                     }
+                    TrackEventKind::Meta(MetaMessage::MidiPort(number)) => port = number.as_int(),
                     TrackEventKind::Meta(MetaMessage::Tempo(us)) if us.as_int() > 0 => {
                         tempos.push((now, us.as_int()));
                     }
@@ -197,12 +214,13 @@ impl MidiFile {
                 }
             }
             names.push(name);
+            ports.push(port);
             let end = tick(now).unwrap_or(MAX_DOC_TICK);
             for (_, part) in parts.range_mut((index, 0)..=(index, 15)) {
                 part.finish(end);
             }
         }
-        join_controllers(&mut parts);
+        join_controllers(&mut parts, &ports)?;
         parts.retain(|_, part| !part.notes.is_empty() || !part.controllers.is_empty());
         if parts.is_empty() {
             return Err(MidiFileError::Empty);
@@ -304,30 +322,48 @@ fn message_into(
     Ok(())
 }
 
-/// Moves the controllers of a part without notes to the first part with notes on its channel, if
-/// there is one: a MIDI controller applies to the whole channel, whichever file track holds it.
-fn join_controllers(parts: &mut BTreeMap<(usize, u8), Messages>) {
-    let mut home = [None; 16];
-    for (&key, part) in parts.iter() {
-        if !part.notes.is_empty() {
-            home[usize::from(key.1)].get_or_insert(key);
-        }
+/// Gives the controllers of a file track without notes to every part with notes on its port and
+/// channel, if there is one: a MIDI controller applies to the whole channel. The controllers of a
+/// track with notes stay there, because many programs write independent tracks on one channel.
+fn join_controllers(
+    parts: &mut BTreeMap<(usize, u8), Messages>,
+    ports: &[u8],
+) -> Result<(), MidiFileError> {
+    let route = |&(track, channel): &(usize, u8)| (ports[track], channel);
+    let mut homes: BTreeMap<(u8, u8), usize> = BTreeMap::new();
+    for (key, _) in parts.iter().filter(|(_, part)| !part.notes.is_empty()) {
+        *homes.entry(route(key)).or_default() += 1;
     }
-    let lone: Vec<_> = parts
-        .iter()
-        .filter(|(_, part)| part.notes.is_empty())
-        .filter_map(|(&key, _)| Some((key, home[usize::from(key.1)]?)))
-        .collect();
-    for (from, to) in lone {
-        let (Some(source), Some(target)) = (parts.remove(&from), parts.get_mut(&to)) else {
+    let home_count = |key: &(usize, u8)| homes.get(&route(key)).copied().unwrap_or_default();
+    // Checked before the copies exist: they multiply what the file holds.
+    let events = parts.iter().map(|(key, part)| {
+        let lone = part.notes.is_empty();
+        let copies = if lone { home_count(key).max(1) } else { 1 };
+        part.notes.len() + part.controllers.len() * copies
+    });
+    if events.sum::<usize>() > MAX_EVENTS {
+        return Err(MidiFileError::TooLarge);
+    }
+    let mut lone: BTreeMap<(u8, u8), Vec<(Tick, Controller)>> = BTreeMap::new();
+    parts.retain(|key, part| {
+        let keep = !part.notes.is_empty() || home_count(key) == 0;
+        if !keep {
+            let shared = lone.entry(route(key)).or_default();
+            shared.append(&mut part.controllers);
+        }
+        keep
+    });
+    for (key, part) in parts.iter_mut() {
+        let Some(shared) = lone.get(&route(key)) else {
             continue;
         };
-        if let Some((last, _)) = source.controllers.last() {
-            target.end = target.end.max(*last + Tick(1));
+        part.controllers.extend(shared);
+        part.controllers.sort_by_key(|(at, _)| *at);
+        if let Some((last, _)) = part.controllers.last() {
+            part.end = part.end.max(*last + Tick(1)).min(MAX_DOC_TICK);
         }
-        target.controllers.extend(source.controllers);
-        target.controllers.sort_by_key(|(at, _)| *at);
     }
+    Ok(())
 }
 
 /// One lane per controller, in the order of their first message. CC 0–31 combine with their fine
@@ -436,8 +472,8 @@ pub struct Performance {
 }
 
 /// A type 1 file at 960 PPQ: a track named `name` with tempo and meter, then one track per
-/// performance. Each has its own channel; the drum channel stays free, and from the 16th on the
-/// channels repeat. `None` when the performances do not fit a MIDI file.
+/// performance. Each has its own channel; the drum channel stays free, and every 15 performances take
+/// the next MIDI port. `None` when the performances do not fit a MIDI file.
 pub fn write(
     name: &str,
     tempo: Tempo,
@@ -461,7 +497,13 @@ pub fn write(
     for (index, performance) in performances.iter().enumerate() {
         let channel = index % 15;
         let channel = channel + usize::from(channel >= DRUM_CHANNEL);
-        tracks.push(track(performance, u4::new(channel as u8))?);
+        let mut events = track(performance, u4::new(channel as u8))?;
+        if index >= 15 {
+            let port = u8::try_from(index / 15).ok().and_then(u7::try_from)?;
+            let port = MetaMessage::MidiPort(port);
+            events.insert(0, event(0, TrackEventKind::Meta(port)));
+        }
+        tracks.push(events);
     }
     let header = Header::new(Format::Parallel, Timing::Metrical(u15::new(PPQ as u16)));
     let mut bytes = Vec::new();
