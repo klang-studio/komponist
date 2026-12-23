@@ -35,6 +35,7 @@ use komponist_ui::{focus, fonts, px, state, tooltip};
 
 use self::model::{Input, Row, RowKind};
 use crate::actions::{Action, SettingsAction, UiAction};
+use crate::midi_files::MidiDrag;
 use crate::ui_state::BrowserSegment;
 use crate::views::{View, ViewCtx, elided_galley, group_bounds};
 
@@ -158,6 +159,7 @@ impl View for Browser {
                 .iter()
                 .filter(|row| match &row.kind {
                     RowKind::AudioFile { path, .. } => !found_paths.contains(path),
+                    RowKind::MidiFile(_) => true,
                     _ => false,
                 })
                 .cloned()
@@ -826,9 +828,10 @@ fn row_ui(
         RowKind::Section | RowKind::Plain | RowKind::Separator | RowKind::ScanProgress(_) => {
             Sense::hover()
         }
-        RowKind::Plugin { .. } | RowKind::Preset { .. } | RowKind::AudioFile { .. } => {
-            Sense::click_and_drag()
-        }
+        RowKind::Plugin { .. }
+        | RowKind::Preset { .. }
+        | RowKind::AudioFile { .. }
+        | RowKind::MidiFile(_) => Sense::click_and_drag(),
         _ => Sense::click(),
     };
     let audition = ctx.ui.browser.segment == BrowserSegment::Files
@@ -881,6 +884,14 @@ fn row_ui(
                 name: row.name.clone(),
                 meta: row.tag.clone(),
             });
+        }
+        RowKind::MidiFile(path) => {
+            if response.drag_started() {
+                response.dnd_set_drag_payload(MidiDrag {
+                    path: path.clone(),
+                    name: row.name.clone(),
+                });
+            }
         }
         RowKind::Directory(_) => {
             if response.double_clicked() {
@@ -1116,6 +1127,7 @@ fn paint_row(
         RowKind::AudioFile { .. } => {
             icons::paint_in(ui, icon_rect, Icon::AudioWaveform, color32(color::TEXT_3))
         }
+        RowKind::MidiFile(_) => icons::paint_in(ui, icon_rect, Icon::Piano, color32(color::TEXT_3)),
         _ => {}
     }
 
@@ -1243,6 +1255,8 @@ fn drag_ghost(ctx: &egui::Context, catalog: &komponist_plugin_manager::Catalog) 
         komponist_ui::lang(ctx).browser_drag_preset(&preset.name, &preset.device_name)
     } else if let Some(audio) = egui::DragAndDrop::payload::<crate::audio_import::AudioDrag>(ctx) {
         format!("{} · {}", audio.name, audio.meta)
+    } else if let Some(midi) = egui::DragAndDrop::payload::<MidiDrag>(ctx) {
+        midi.name.clone()
     } else {
         return;
     };

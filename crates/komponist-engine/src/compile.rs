@@ -613,7 +613,8 @@ const ALWAYS: u8 = 100;
 /// When the budget runs out, each further loop costs only its one-period template.
 const FLAT_MIDI_REPEAT_BUDGET: usize = 16_384;
 
-fn compile_notes(clips: &[Arc<Clip>]) -> Arc<NoteSchedule> {
+/// The notes the unmuted MIDI and step clips among `clips` play, on the timeline.
+pub fn compile_notes(clips: &[Arc<Clip>]) -> Arc<NoteSchedule> {
     let mut notes = Vec::new();
     let mut repeating = Vec::new();
     let mut budget = FLAT_MIDI_REPEAT_BUDGET;

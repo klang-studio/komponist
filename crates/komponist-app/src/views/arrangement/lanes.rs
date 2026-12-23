@@ -11,6 +11,7 @@ use komponist_model::format::fmt_length;
 use komponist_model::{
     Clip, ClipContent, ClipId, Grid, Project, TICKS_PER_STEP, Tick, TickRange, Track,
 };
+use komponist_session::midi_export::MidiScope;
 use komponist_tokens::egui_support::color32;
 use komponist_tokens::{TrackPalette, color};
 use komponist_ui::px;
@@ -1294,8 +1295,12 @@ fn clip_menu(
         Action::Ui(UiAction::OpenInspector),
     );
     let ClipContent::Audio(audio) = &clip.content else {
+        let export = Entry::action(
+            ctx.lang.menu_export_midi(),
+            Action::Project(ProjectAction::ExportMidi(MidiScope::Clip(clip.id))),
+        );
         if let Some(action) =
-            ContextMenu::new(ctx.lang.arrangement_properties(), &[properties]).show_on(node)
+            ContextMenu::new(ctx.lang.arrangement_properties(), &[properties, export]).show_on(node)
         {
             ctx.send(action);
         }

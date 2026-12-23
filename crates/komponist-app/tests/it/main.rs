@@ -54,6 +54,7 @@ mod internal_presets;
 mod kessel;
 mod keyboard_notes;
 mod master_scope;
+mod midi_files;
 mod mixer;
 mod packaging;
 mod pad_tabs;

@@ -197,6 +197,9 @@ undo-clip-replace-file = Datei ersetzen
 
 # Linked audio import and browsing (epic #8).
 undo-import-audio = Audio importieren
+
+# Import of Standard MIDI Files (#743).
+undo-import-midi = MIDI importieren
 undo-add-audio-track = Audio-Spur hinzufügen
 undo-audio-input = Eingang ändern
 undo-audio-monitor = Monitoring ändern

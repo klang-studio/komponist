@@ -16,6 +16,8 @@ to the plugin bridge. The library also supports headless acceptance tests.
 - [src/project_io.rs](src/project_io.rs) — Coordinates the project lifecycle, linked assets and
   recently opened projects. [Session project I/O](../komponist-session/src/project_io.rs) handles
   file loading and publication.
+- [src/midi_files.rs](src/midi_files.rs) — Imports Standard MIDI Files as tracks and clips and
+  saves exports. [The parser](../komponist-model/src/midi_file.rs) is in the model.
 
 ## How it works
 

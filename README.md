@@ -161,6 +161,15 @@ The mixer shows every track with its inserts, sends, pan, mute/solo, faders and 
 
 ![Level meters moving on the mixer tracks, Rhythm group, Reverb bus and master channel during playback](docs/media/mixer.gif)
 
+### MIDI files
+
+Choose **Import MIDI File…** from the application menu, or drag a `.mid` file from the browser into the arrangement:
+onto empty space for new tracks, onto a MIDI track for a clip there. Notes, controllers, pitch bend and channel
+pressure are imported. A project without clips also takes the file's first tempo and time signature.
+
+**Export as MIDI File…** writes the whole project from the application menu, the selected tracks from a track's context
+menu and one clip from the clip's context menu.
+
 ### Render tracks and export WAV
 
 Choose **Flatten to Audio** in a MIDI track's context menu to render the track and its device chain to an audio

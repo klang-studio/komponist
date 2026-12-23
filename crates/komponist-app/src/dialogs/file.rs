@@ -26,6 +26,7 @@ use komponist_ui::{icons, px, state};
 
 use super::metrics::dialog as m;
 use super::{ActionButton, button_row, header, label_node, modal, styled};
+use crate::midi_files::is_midi_file;
 use komponist_session::project_io::{is_project_file, with_extension};
 
 /// What the browser is for.
@@ -49,13 +50,22 @@ pub enum Purpose {
     },
     /// Import linked audio files, with multiple selection.
     ImportAudio,
+    /// Import MIDI files, with multiple selection.
+    ImportMidi,
+    /// Choose the name of an exported MIDI file.
+    ExportMidi,
     /// Relink one audio clip using a supported source file.
     ReplaceAudio(komponist_model::ClipId),
 }
 
 impl Purpose {
     fn is_save(self) -> bool {
-        matches!(self, Self::Save | Self::SavePreset(_))
+        matches!(self, Self::Save | Self::SavePreset(_) | Self::ExportMidi)
+    }
+
+    /// Whether several files can be chosen.
+    fn is_import(self) -> bool {
+        matches!(self, Self::ImportAudio | Self::ImportMidi)
     }
 
     /// Whether a folder is chosen (the list shows folders only).
@@ -80,7 +90,7 @@ pub struct Entry {
 pub enum Output {
     /// The file to open or save, or the folder.
     Chosen(PathBuf),
-    /// Audio files in list order.
+    /// Files to import, in list order.
     ChosenMany(Vec<PathBuf>),
     /// Cancelled.
     Cancel,
@@ -100,7 +110,7 @@ pub struct FileBrowser {
     pub entries: Vec<Entry>,
     /// The highlighted row.
     pub selected: Option<usize>,
-    /// Multi-selection for audio import; directories are never included.
+    /// Multi-selection for an import; directories are never included.
     pub multi_selected: BTreeSet<usize>,
     /// The file name (saving).
     pub name: String,
@@ -146,6 +156,8 @@ impl FileBrowser {
             Purpose::ExportFolder => t.export_folder_title(),
             Purpose::PluginAsset { .. } => t.plugin_file_choose(),
             Purpose::ImportAudio => t.menu_import_audio(),
+            Purpose::ImportMidi => t.menu_import_midi(),
+            Purpose::ExportMidi => t.menu_export_midi(),
             Purpose::ReplaceAudio(_) => t.audio_file_replace(),
         }
     }
@@ -154,13 +166,14 @@ impl FileBrowser {
     pub fn primary(&self, t: Lang) -> &'static str {
         match self.purpose {
             Purpose::Open => t.file_open(),
-            Purpose::Save | Purpose::SavePreset(_) if self.replace.is_some() => t.file_replace(),
+            _ if self.purpose.is_save() && self.replace.is_some() => t.file_replace(),
             Purpose::Save | Purpose::SavePreset(_) => t.file_save(),
+            Purpose::ExportMidi => t.export_export(),
             Purpose::Folder | Purpose::ExportFolder => t.file_choose_folder(),
             Purpose::PluginAsset { .. } | Purpose::ReplaceAudio(_) | Purpose::OpenPreset(_) => {
                 t.file_load()
             }
-            Purpose::ImportAudio => t.audio_import_confirm(),
+            Purpose::ImportAudio | Purpose::ImportMidi => t.audio_import_confirm(),
         }
     }
 
@@ -217,16 +230,14 @@ impl FileBrowser {
         }
         self.selected = Some(index);
         self.multi_selected.clear();
-        if self.purpose == Purpose::ImportAudio && !entry.is_dir {
+        if self.purpose.is_import() && !entry.is_dir {
             self.multi_selected.insert(index);
         }
     }
 
     /// Import-only Ctrl/Command toggle and Shift range, preserving the keyboard anchor.
     pub fn select_with(&mut self, index: usize, modifiers: Modifiers) {
-        if self.purpose != Purpose::ImportAudio
-            || !(modifiers.command || modifiers.ctrl || modifiers.shift)
-        {
+        if !self.purpose.is_import() || !(modifiers.command || modifiers.ctrl || modifiers.shift) {
             self.select(index);
             return;
         }
@@ -258,8 +269,10 @@ impl FileBrowser {
             | Purpose::OpenPreset(_)
             | Purpose::PluginAsset { .. }
             | Purpose::ReplaceAudio(_) => Some(Output::Chosen(entry.path)),
-            Purpose::ImportAudio => Some(Output::ChosenMany(vec![entry.path])),
-            Purpose::Save | Purpose::SavePreset(_) => {
+            Purpose::ImportAudio | Purpose::ImportMidi => {
+                Some(Output::ChosenMany(vec![entry.path]))
+            }
+            Purpose::Save | Purpose::SavePreset(_) | Purpose::ExportMidi => {
                 self.name = entry.name;
                 self.confirm()
             }
@@ -270,7 +283,7 @@ impl FileBrowser {
     /// The primary button (or Enter without a highlighted row).
     pub fn confirm(&mut self) -> Option<Output> {
         match self.purpose {
-            Purpose::ImportAudio => {
+            Purpose::ImportAudio | Purpose::ImportMidi => {
                 let paths: Vec<_> = self
                     .multi_selected
                     .iter()
@@ -300,22 +313,21 @@ impl FileBrowser {
                 // The list of drives (Windows) is no folder.
                 (!chosen.as_os_str().is_empty()).then_some(Output::Chosen(chosen))
             }
-            Purpose::Save | Purpose::SavePreset(_) => {
+            Purpose::Save | Purpose::SavePreset(_) | Purpose::ExportMidi => {
                 let name = self.name.trim();
                 if name.is_empty() || self.dir.as_os_str().is_empty() {
                     return None;
                 }
                 let path = self.dir.join(name);
-                let path = if matches!(self.purpose, Purpose::SavePreset(_)) {
-                    if is_user_preset_file(&path) {
-                        path
-                    } else {
-                        let mut name = path.as_os_str().to_os_string();
-                        name.push(".kppreset");
-                        PathBuf::from(name)
+                let path = match self.purpose {
+                    Purpose::SavePreset(_) if !is_user_preset_file(&path) => {
+                        append_extension(&path, "kppreset")
                     }
-                } else {
-                    with_extension(&path)
+                    Purpose::ExportMidi if !is_midi_file(&path) => {
+                        append_extension(&path, crate::midi_files::EXTENSION)
+                    }
+                    Purpose::SavePreset(_) | Purpose::ExportMidi => path,
+                    _ => with_extension(&path),
                 };
                 if path.is_dir() {
                     self.go(path);
@@ -355,10 +367,11 @@ impl FileBrowser {
                 | Purpose::OpenPreset(_)
                 | Purpose::PluginAsset { .. }
                 | Purpose::ImportAudio
+                | Purpose::ImportMidi
                 | Purpose::ReplaceAudio(_)
         ) && path.is_file()
         {
-            if self.purpose == Purpose::ImportAudio {
+            if self.purpose.is_import() {
                 Some(Output::ChosenMany(vec![path]))
             } else {
                 Some(Output::Chosen(path))
@@ -368,6 +381,14 @@ impl FileBrowser {
             None
         }
     }
+}
+
+/// `path` with `.extension` added behind whatever its name ends with ("Take 1.5" is a name).
+fn append_extension(path: &Path, extension: &str) -> PathBuf {
+    let mut name = path.as_os_str().to_os_string();
+    name.push(".");
+    name.push(extension);
+    PathBuf::from(name)
 }
 
 fn is_user_preset_file(path: &Path) -> bool {
@@ -435,6 +456,7 @@ pub fn list(dir: &Path, purpose: Purpose) -> std::io::Result<Vec<Entry>> {
                     || is_audio_file(&path)
             }
             Purpose::ImportAudio | Purpose::ReplaceAudio(_) => is_audio_file(&path),
+            Purpose::ImportMidi | Purpose::ExportMidi => is_midi_file(&path),
             _ => !purpose.is_folder() && is_project_file(&path),
         } {
             files.push(Entry { name, path, is_dir });
@@ -594,7 +616,7 @@ fn file_list(ui: &mut Ui, t: Lang, b: &mut FileBrowser, width: f32) -> Option<Ou
             b.parent();
         }
         if enter {
-            out = if b.purpose == Purpose::ImportAudio {
+            out = if b.purpose.is_import() {
                 b.confirm()
             } else {
                 match b.selected {
@@ -628,6 +650,7 @@ fn file_list(ui: &mut Ui, t: Lang, b: &mut FileBrowser, width: f32) -> Option<Ou
                         let text = match b.purpose {
                             Purpose::Folder | Purpose::ExportFolder => t.file_no_folders(),
                             Purpose::ImportAudio => t.file_no_samples(),
+                            Purpose::ImportMidi | Purpose::ExportMidi => t.file_no_midi(),
                             Purpose::PluginAsset { .. } => t.plugin_file_none(),
                             Purpose::ReplaceAudio(_) => t.audio_file_no_audio(),
                             Purpose::OpenPreset(_) | Purpose::SavePreset(_) => {

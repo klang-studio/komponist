@@ -10,7 +10,8 @@
 use egui::{Rect, Response, Role, Sense, Ui, WidgetInfo, pos2, vec2};
 use komponist_model::automation::{AutomationMode, AutomationOwner};
 use komponist_model::edits::TrackProp;
-use komponist_model::{Hue, MonitorMode, Project, Track, TrackId, TrackOutput, routing};
+use komponist_model::{Hue, MonitorMode, Project, Track, TrackId, TrackKind, TrackOutput, routing};
+use komponist_session::midi_export::MidiScope;
 use komponist_tokens::egui_support::color32;
 use komponist_tokens::{color, radius, space, typography};
 use komponist_ui::State;
@@ -23,7 +24,7 @@ use komponist_ui::{focus, fonts, icons, px, state};
 use super::cache::Palettes;
 use super::geometry::{Geometry, RowKind};
 use super::{Arrangement, Rename, metrics};
-use crate::actions::{Action, EditAction, UiAction};
+use crate::actions::{Action, EditAction, ProjectAction, UiAction};
 use crate::views::automation::metrics as am;
 use crate::views::routing as rt;
 use crate::views::{ViewCtx, elided_galley};
@@ -316,6 +317,7 @@ impl Arrangement {
         enum Pick {
             Rename,
             Flatten,
+            ExportMidi,
             Record,
             Properties,
             Monitor,
@@ -425,6 +427,13 @@ impl Arrangement {
                 } else {
                     flatten
                 });
+                // Exports the whole selection, so any track of it with clips will do.
+                let export = Entry::action(t.menu_export_midi(), Pick::ExportMidi);
+                let exports = tracks
+                    .iter()
+                    .filter_map(|id| project.track(*id))
+                    .any(|t| t.kind == TrackKind::Midi && !t.clips.is_empty());
+                entries.push(if exports { export } else { export.disabled() });
             }
             entries.push(Entry::separator());
             let delete = Entry::action(t.arrangement_delete(), Pick::Delete);
@@ -483,6 +492,9 @@ impl Arrangement {
                 prop: TrackProp::MonitorMode(mode),
             })),
             Pick::Flatten => MenuAction::Edit(Action::Edit(EditAction::FlattenMidiTrack(track.id))),
+            Pick::ExportMidi => MenuAction::Edit(Action::Project(ProjectAction::ExportMidi(
+                MidiScope::Tracks(tracks),
+            ))),
             Pick::Record => MenuAction::Edit(Action::Edit(EditAction::RecordBus(track.id))),
             Pick::Color(i) => MenuAction::Edit(Action::Edit(EditAction::SetTrackProp {
                 tracks,

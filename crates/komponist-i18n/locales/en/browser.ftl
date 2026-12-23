@@ -79,14 +79,14 @@ browser-no-project-audio = No linked audio files
 browser-audio-uses = { $count }×
 browser-project-audio-description = { $meta } · { $path }
 
-browser-audio-files = Audio Files
+browser-media-files = Audio and MIDI Files
 browser-audio-mono = mono
 browser-audio-stereo = stereo
 browser-audio-channels = { $n } channels
 browser-parent-folder = Parent Folder
 browser-files-loading = Reading files…
 browser-files-unreadable = Cannot read folder: { $why }
-browser-no-audio-files = No audio files
+browser-no-media-files = No audio or MIDI files
 browser-file-unreadable = cannot be opened
 
 browser-star-filter = Favorites only

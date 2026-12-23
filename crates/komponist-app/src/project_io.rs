@@ -1177,6 +1177,7 @@ impl App {
             .unwrap_or_else(crate::dirs::filesystem_root);
         let name = match purpose {
             Purpose::Save => format!("{}.{FILE_EXTENSION}", self.project().name),
+            Purpose::ExportMidi => self.midi_export_name(),
             _ => String::new(),
         };
         self.open_overlay(Overlay::File(FileBrowser::new(
@@ -1281,7 +1282,8 @@ impl App {
                 self.set_plugin_asset(device, slot, Some(&path));
             }
             Purpose::ReplaceAudio(clip) => self.replace_audio_path(clip, path),
-            Purpose::ImportAudio => self.audio_import_chosen(vec![path]),
+            Purpose::ImportAudio | Purpose::ImportMidi => self.import_chosen(purpose, vec![path]),
+            Purpose::ExportMidi => self.midi_export_chosen(&path),
             Purpose::ExportFolder => self.export_folder_chosen(path),
             Purpose::Folder => {
                 let (clap, vst3) = crate::dialogs::settings::folder_formats(&path);

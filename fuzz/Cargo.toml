@@ -18,6 +18,7 @@ members = ["."]
 [dependencies]
 libfuzzer-sys = "0.4"
 komponist-audiofile = { path = "../crates/komponist-audiofile" }
+komponist-model = { path = "../crates/komponist-model" }
 komponist-plugin-host = { path = "../crates/komponist-plugin-host" }
 komponist-bridge-protocol = { path = "../crates/komponist-bridge-protocol" }
 komponist-plugin-contract = { path = "../crates/komponist-plugin-contract" }
@@ -100,6 +101,13 @@ bench = false
 [[bin]]
 name = "resampler"
 path = "fuzz_targets/resampler.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "midi_file"
+path = "fuzz_targets/midi_file.rs"
 test = false
 doc = false
 bench = false

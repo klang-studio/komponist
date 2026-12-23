@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 use komponist_audiofile::PoolFile;
 
 use komponist_model::edits::{self, NewAudioTrack, NewClip, NewClipContent};
-use komponist_model::{AudioFile, AudioInput, ClipId, Tick, TrackId};
+use komponist_model::{AudioFile, AudioInput, ClipId, Tick, TrackId, TrackKind};
 
 use crate::actions::{Action, SelectMode, SelectionChange, UiAction};
 use crate::app::App;
@@ -131,6 +131,12 @@ impl App {
     }
 
     pub(crate) fn open_audio_import(&mut self) {
+        self.open_import(Purpose::ImportAudio, TrackKind::Audio);
+    }
+
+    /// Opens the import dialog of `purpose`. The files go to the first selected track of `kind`
+    /// at the playhead, else to new tracks at the start.
+    pub(crate) fn open_import(&mut self, purpose: Purpose, kind: TrackKind) {
         if self.ui.dialog.is_some() || self.dialogs.overlay.is_some() {
             return;
         }
@@ -138,7 +144,7 @@ impl App {
             .project()
             .tracks
             .iter()
-            .find(|t| t.is_audio() && self.ui.selection.tracks.contains(&t.id))
+            .find(|t| t.kind == kind && self.ui.selection.tracks.contains(&t.id))
             .map(|t| t.id);
         let at = if target.is_some() {
             if self.ui.arrangement.snap {
@@ -153,21 +159,25 @@ impl App {
         } else {
             Tick::ZERO
         };
-        self.shell.audio_import_target = Some((target, at));
-        self.open_file_browser(Purpose::ImportAudio);
+        self.shell.import_target = Some((target, at));
+        self.open_file_browser(purpose);
     }
 
-    pub(crate) fn audio_import_chosen(&mut self, paths: Vec<PathBuf>) {
+    pub(crate) fn import_chosen(&mut self, purpose: Purpose, paths: Vec<PathBuf>) {
         let target = self
             .shell
-            .audio_import_target
+            .import_target
             .take()
             .unwrap_or((None, Tick::ZERO));
         self.close_overlay();
         if let Some(folder) = paths.first().and_then(|p| p.parent()) {
             self.dialogs.last_dir = Some(folder.to_path_buf());
         }
-        self.import_audio_paths(&paths, target.0, target.1);
+        if purpose == Purpose::ImportMidi {
+            self.import_midi_paths(&paths, target.0, target.1);
+        } else {
+            self.import_audio_paths(&paths, target.0, target.1);
+        }
     }
 
     /// The only document write for an import: all files form one undo step, with model overlap cuts.

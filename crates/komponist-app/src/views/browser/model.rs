@@ -14,8 +14,8 @@ use crate::settings::Favorites;
 use crate::ui_state::{BrowserSegment, DockTab};
 use crate::views::format_tag;
 
-/// Tag of a take row.
-pub const TAKE_TAG: &str = "MIDI";
+/// Tag of a take and a MIDI file row.
+pub const MIDI_TAG: &str = "MIDI";
 /// Tag of an export row (`browserView`: `plain(n,'WAV')`).
 pub const EXPORT_TAG: &str = "WAV";
 
@@ -72,6 +72,8 @@ pub enum RowKind {
         path: std::path::PathBuf,
         file: Option<komponist_model::AudioFile>,
     },
+    /// A MIDI file on disk.
+    MidiFile(std::path::PathBuf),
     /// Text without action: a category sub-header in the Effekte segment, „Noch keine Aufnahmen“.
     Plain,
     /// A plugin of the catalog.
@@ -166,6 +168,7 @@ impl Row {
             RowKind::ScanFailure(path) => format!("scan-failure:{}", path.display()),
             RowKind::Directory(path) => format!("dir:{}", path.display()),
             RowKind::AudioFile { path, .. } => format!("audio:{}", path.display()),
+            RowKind::MidiFile(path) => format!("midi:{}", path.display()),
             RowKind::Take { clip, take } => format!("take:{}:{take}", clip.0),
             RowKind::Section | RowKind::Plain => format!("text:{}", self.name),
         }
@@ -599,7 +602,7 @@ fn takes(project: &Project, query: &str) -> Vec<Row> {
                             take: index,
                         },
                         name,
-                        TAKE_TAG,
+                        MIDI_TAG,
                         0,
                     ));
                 }
@@ -907,6 +910,7 @@ pub fn activate(row: &Row, project: &Project, track: Option<TrackId>) -> Vec<Act
         | RowKind::Folder { .. }
         | RowKind::Directory(_)
         | RowKind::AudioFile { .. }
+        | RowKind::MidiFile(_)
         | RowKind::Separator
         | RowKind::ScanProgress(_)
         | RowKind::ScanFailure(_) => Vec::new(),

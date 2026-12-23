@@ -36,7 +36,8 @@ struct ChasedValue<'a> {
 }
 
 impl ControllerSchedule {
-    pub(crate) fn compile(clips: &[Arc<Clip>]) -> Self {
+    /// Compiles the controller lanes of the unmuted MIDI clips among `clips`.
+    pub fn compile(clips: &[Arc<Clip>]) -> Self {
         let mut clips: Vec<_> = clips
             .iter()
             .filter(|clip| !clip.mute && clip.length > Tick::ZERO)
@@ -74,6 +75,43 @@ impl ControllerSchedule {
             .collect();
         clips.sort_by_key(|clip| clip.start);
         Self::new(clips)
+    }
+
+    /// Visits every change of a playback from the start as `(tick, kind, high_resolution, value)`,
+    /// for MIDI file export, until `emit` returns `false`; returns whether it saw them all. The
+    /// changes of one tick come in playback order; ticks are not sorted across clips. A slice also
+    /// states the value in effect at its start, which may come from before the first clip.
+    #[must_use]
+    pub fn for_each_change(
+        &self,
+        mut emit: impl FnMut(Tick, ControllerKind, bool, u16) -> bool,
+    ) -> bool {
+        for clip in self.clips.iter().filter(|clip| clip.reset_pitch_at_end) {
+            if !emit(clip.end, ControllerKind::PitchBend, false, BEND_CENTRE) {
+                return false;
+            }
+        }
+        for clip in &self.clips {
+            if clip.lanes.iter().any(|lane| lane.initial.is_some()) {
+                // What a chase right after the start finds: a later change of an overlapping clip
+                // outranks the inherited value.
+                let state = self.state(clip.start + Tick(1), false);
+                for lane in clip.lanes.iter().filter(|lane| lane.initial.is_some()) {
+                    if let Some(now) = &state[lane_index(lane.kind)]
+                        && !emit(clip.start, lane.kind, now.lane.high_resolution, now.value)
+                    {
+                        return false;
+                    }
+                }
+            }
+            for lane in &clip.lanes {
+                let mut emit = |tick, value| emit(tick, lane.kind, lane.high_resolution, value);
+                if !clip.sequence_lane(lane, clip.start, clip.end, &mut emit) {
+                    return false;
+                }
+            }
+        }
+        true
     }
 
     pub(crate) fn trimmed(&self, end: Tick) -> Option<Self> {
@@ -219,6 +257,23 @@ impl ControllerSchedule {
     }
 
     fn chase(&self, from: Tick, on_tick: bool, out: &mut EventBuffer, room: &mut usize) -> bool {
+        self.state(from, on_tick)
+            .into_iter()
+            .flatten()
+            .all(|value| {
+                push(
+                    out,
+                    room,
+                    0,
+                    value.lane.kind,
+                    value.lane.high_resolution,
+                    value.value,
+                )
+            })
+    }
+
+    /// The controller values in effect before the events of `from`, by [`lane_index`].
+    fn state(&self, from: Tick, on_tick: bool) -> [Option<ChasedValue<'_>>; CONTROLLERS] {
         let tick = from - Tick(1);
         let last_start = if on_tick { from } else { tick };
         // A slice's inherited state can restore a value when it is the only lane. An actual
@@ -263,16 +318,7 @@ impl ControllerSchedule {
                 }
             }
         }
-        values.into_iter().flatten().all(|value| {
-            push(
-                out,
-                room,
-                0,
-                value.lane.kind,
-                value.lane.high_resolution,
-                value.value,
-            )
-        })
+        values
     }
 }
 
@@ -492,6 +538,17 @@ mod tests {
             [(0, [0xb0, 2, 2]), (0, [0xb0, 34, 0]),]
         );
         let isolated = ControllerSchedule::new(vec![schedule.clips[2].clone()]);
+        let changes = |schedule: &ControllerSchedule| {
+            let mut changes = Vec::new();
+            assert!(schedule.for_each_change(|tick, _, _, value| {
+                changes.push((tick.0, value));
+                true
+            }));
+            changes
+        };
+        assert_eq!(changes(&schedule), [(0, 128), (10, 256), (20, 256)]);
+        assert_eq!(changes(&isolated), [(20, 128)]);
+        assert!(!schedule.for_each_change(|_, _, _, _| false));
         assert_eq!(
             midi_at(&isolated, 20 * 25, 1, true),
             [(0, [0xb0, 2, 1]), (0, [0xb0, 34, 0]),]
