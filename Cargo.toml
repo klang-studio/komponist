@@ -136,6 +136,9 @@ cpal = "0.18.2"
 jack = "0.13.5"
 jack-sys = "0.5.1"
 midir = "0.11.1"
+# Standard MIDI Files (komponist-model `midi_file`, #743): reader and writer, Unlicense (GPL-compatible), no
+# dependencies without its default features (the `parallel` one pulls in rayon).
+midly = { version = "0.5.3", default-features = false, features = ["alloc"] }
 
 # Plugin format layer (komponist-plugin-host, linked by the bridge, which the komponist binary carries since
 # WP-94, and by the in-process path of the bundled devices, D11).

@@ -61,6 +61,15 @@ fn main() {
         &messages.iter().flat_map(wire_of).collect::<Vec<_>>(),
     );
 
+    // MIDI files: the demo's chords as type 1 and with the type changed to 0 and 2.
+    let midi = corpus("midi_file");
+    let demo = repo.join("crates/komponist-app/src/showcase/arp-chords.mid");
+    let mut file = std::fs::read(demo).expect("demo MIDI file");
+    for kind in 0..3 {
+        file[9] = kind;
+        write(&midi, &format!("type-{kind}"), &file);
+    }
+
     // Wire events: one of each kind.
     let events = corpus("wire_event");
     for (i, kind) in [

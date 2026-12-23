@@ -15,11 +15,13 @@ toolchain.
 | `vst3_state` | a saved VST3 state blob (`KPV3`) |
 | `vst3_stream` | the `IBStream` calls a VST3 plugin makes on the host's stream |
 | `audio_file` | an audio file (WAV, AIFF, FLAC, OGG Vorbis, MP3): reads, seek, whole-file decode, peaks |
+| `midi_file` | a Standard MIDI File: import, export of the result, re-import |
 | `peak_cache` | a peak cache record (`KPK3`) |
 | `resampler` | the stream resampler at a rate from an untrusted file header |
 
 The harnesses are in the crates (the `fuzzing` modules of komponist-audiofile, -plugin-api and
--hosting; `check_payload`, `receive_hostile_stream` and `check_wire_event` in komponist-bridge-protocol). The
+-hosting; `check_payload`, `receive_hostile_stream` and `check_wire_event` in komponist-bridge-protocol;
+`midi_file::check_bytes` in komponist-model). The
 proptests of `cargo test --workspace` run the same harnesses on mutated fixtures, so a fix for a
 fuzz finding gets its regression test there.
 

@@ -16,6 +16,7 @@
 //! - [`document`]: [`Document`] with undo, redo and gestures.
 //! - [`edits`]: every change as a pure function.
 //! - [`format`](mod@format): display strings (`10.2.120`, `−3.2`, `L 12`, `C4`).
+//! - [`midi_file`]: Standard MIDI Files, to and from notes and controller lanes.
 //! - [`params`]: the parameter model (`ParamInfo`, scales, units, context placeholders).
 //! - [`persist`]: the `*.komponist` JSON file.
 //! - [`validate`]: [`Project::validate`] (every invariant) and the repair pass of loading.
@@ -38,6 +39,7 @@ pub mod fixtures;
 pub mod format;
 pub mod ids;
 pub mod macros;
+pub mod midi_file;
 pub mod params;
 pub mod paths;
 pub mod persist;
